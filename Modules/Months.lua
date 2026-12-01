@@ -230,7 +230,9 @@ function SG:MyBuckets()
     return out
 end
 
--- Lo que el perfil lleva de los meses
+-- Lo que el perfil lleva de los meses. Los equipos del mes en curso viajan tal cual (mt):
+-- en el perfil y en los meses cerrados solo van los mejores (TOP), así que restarlos dejaría
+-- en este mes equipos de meses anteriores que no entraron en uno de los dos recortes.
 function M:ProfileFields(buckets)
     local cur = SG:MonthKey()
     local hk = {}
@@ -241,7 +243,11 @@ function M:ProfileFields(buckets)
         end
     end
     local now = buckets[cur]
-    return cur, hk, now and now.cositas and now.cositas.session or nil
+    local mt = {}
+    for f, n in pairs(TOP) do
+        if now and type(now[f]) == "table" and next(now[f]) then mt[f] = topN(now[f], n) end
+    end
+    return cur, hk, now and now.cositas and now.cositas.session or nil, mt
 end
 
 -- Primera vez con esta versión: lo que ya llevaban todos los personajes es del primer mes
@@ -326,6 +332,29 @@ function M:Bucket(acc, mk)
     for m in pairs(acc.hk or {}) do addInto(closed, acc.hist[m].b) end
     local b = diff(lifetime(acc), closed)
     setSession(b, acc.ms)
+    for f, n in pairs(TOP) do
+        if type(acc.mt) == "table" then
+            -- los equipos del mes vienen hechos
+            b[f] = type(acc.mt[f]) == "table" and nums(acc.mt[f]) or nil
+            if b[f] and not next(b[f]) then b[f] = nil end
+        elseif b[f] then
+            -- perfil sin ellos (0.4.30): si algún mes cerrado llegó recortado, un equipo que no
+            -- está en él puede ser de ese mes; mejor que falte a que salga uno que no es del mes
+            local cut = false
+            for m in pairs(acc.hk or {}) do
+                local t = acc.hist[m].b[f]
+                local cnt = 0
+                for _ in pairs(type(t) == "table" and t or {}) do cnt = cnt + 1 end
+                if cnt >= n then cut = true end
+            end
+            if cut then
+                for k in pairs(b[f]) do
+                    if not (closed[f] and closed[f][k]) then b[f][k] = nil end
+                end
+                if not next(b[f]) then b[f] = nil end
+            end
+        end
+    end
     return b
 end
 

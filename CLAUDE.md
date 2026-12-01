@@ -64,6 +64,8 @@ banda no se apuntan ni salen en la ventana (no caben), aunque la kill sí cuenta
   junto a cerrar, siempre se abre en el mes actual) o en *Forever* (toda la vida). Lo anterior a esta versión es de noviembre de
   2026 (`Months.FIRST`). No se cuenta nada dos veces: cada personaje guarda una foto de sus contadores al empezar el mes
   (`c.mb`) y lo del mes es lo de ahora menos la foto; los meses cerrados quedan en `c.mh` y viajan aparte, por cuenta (`HIST`).
+  Los equipos (`teams`, `dgTeams`) viajan recortados (`TOP`), así que los del mes en curso no se restan: van hechos en el
+  perfil (`mt`). Restar dos listas recortadas metía en el mes equipos de meses anteriores.
   Un contador nuevo que deba salir por meses tiene que estar en `NUM`/`TAB` de `Months.lua` (las Cositas ya lo están). Las
   consultas de la ventana usan `SG:PeriodAccounts(mes)` y `SG:StatChars(acc)` en vez de `SG:Accounts()`/`acc.chars`. Ya no hay
   vista semanal. La pestaña *Hall of Fame* (lo más alto de un solo mes) de momento solo la ve el GM (`GM_ONLY` en `UI/MainFrame.lua`).

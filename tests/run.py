@@ -1531,6 +1531,17 @@ def t_months():
     a.ev('SG:MyChar().ms.v = 1234'); w.run(0.1)
     s = a.ret('SG:MyChar().ms.k'), a.ret('(SG:MyBuckets()[%r].cositas or {}).session' % nxt), a.ret('(SG:MyBuckets()[%r].cositas or {}).session' % cur)
     check('se apunta la del mes, aparte de la de siempre', s[0] == nxt and s[1] == 1234 and s[2] != 1234, s)
+    print(' equipos del mes (el perfil y los meses cerrados solo llevan los 15 mejores)')
+    T = lambda x, per: x.ev('local t = SG:PeriodAccounts(%r).a.pchars["#"].teams or {}; local o = {}; '
+                            'for k, v in pairs(t) do o[#o + 1] = k .. "=" .. v end; table.sort(o); return table.concat(o, ";")' % per)
+    # 20 equipos de noviembre; este mes, uno nuevo y otro que repite (y entra entre los 15 mejores)
+    a.ev('local c = SG:MyChar(); c.teams, c.mb.v.teams, c.mh["2026-11"].teams = {}, {}, {}; '
+         'for i = 10, 29 do local k = "Ana Uno,Zz" .. i; c.teams[k], c.mb.v.teams[k], c.mh["2026-11"].teams[k] = 1, 1, 1 end; '
+         'c.teams["Ana Uno,Zz29"] = 2; c.teams["Ana Uno,Beto Dos"] = 1; SG.Months:Invalidate(); SG:MarkDirty()')
+    w.run(70)
+    check('en el mes solo los equipos del mes', T(b, nxt) == 'Ana Uno,Beto Dos=1;Ana Uno,Zz29=1', T(b, nxt))
+    b.ev('SG:GuildDB().accounts.a.mt = nil; SG:Fire("DATA_UPDATED")')
+    check('perfil sin ellos: no se cuela ninguno de otro mes', 'Zz' not in T(b, nxt), T(b, nxt))
     no_errors(w, 'meses')
 
 # ------------------------------------------------------------------ mapa de la guild

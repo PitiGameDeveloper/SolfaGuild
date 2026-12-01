@@ -79,7 +79,8 @@ end
 local function topN(t, n)
     local arr = {}
     for k, v in pairs(t or {}) do arr[#arr + 1] = { k, v } end
-    table.sort(arr, function(a, b) return a[2] > b[2] end)
+    -- si empatan, por nombre: siempre salen los mismos
+    table.sort(arr, function(a, b) if a[2] ~= b[2] then return a[2] > b[2] end return a[1] < b[1] end)
     local out = {}
     for i = 1, math.min(n, #arr) do out[arr[i][1]] = arr[i][2] end
     return out
@@ -146,7 +147,7 @@ function SG:BuildMyProfile(public)
     if not chars[main] then main = self:MyName() end
     -- meses (ver Months.lua): el mío, la sesión más larga de este mes y los cerrados
     local buckets = self:MyBuckets()
-    local mk, hk, ms = self.Months:ProfileFields(buckets)
+    local mk, hk, ms, mt = self.Months:ProfileFields(buckets)
     return {
         id = self.db.accountId,
         main = main,
@@ -155,7 +156,7 @@ function SG:BuildMyProfile(public)
         updated = self:Now(),
         milestones = self.db.my.milestones,
         v = self.version,
-        mk = mk, hk = hk, ms = ms,
+        mk = mk, hk = hk, ms = ms, mt = mt,
         buckets = (not public) and buckets or nil,
     }
 end
@@ -190,7 +191,7 @@ function SG:Accounts()
     for id, acc in pairs(gdb.accounts) do
         if id ~= mine.id then
             local copy = { id = id, main = acc.main, updated = acc.updated, chars = {}, milestones = acc.milestones,
-                earned = acc.earned, mk = acc.mk, hk = acc.hk, ms = acc.ms, hist = acc.hist }
+                earned = acc.earned, mk = acc.mk, hk = acc.hk, ms = acc.ms, mt = acc.mt, hist = acc.hist }
             for name, c in pairs(acc.chars or {}) do
                 if owner[name] and owner[name].id == id then copy.chars[name] = c end
             end
@@ -348,7 +349,7 @@ local function storeAccount(p, sender, from)
         earned = tonumber(p.earned),
         -- meses (ver Months.lua); los cerrados que ya teníamos se conservan
         mk = type(p.mk) == "string" and p.mk or nil, hk = type(p.hk) == "table" and p.hk or nil,
-        ms = tonumber(p.ms), hist = old and old.hist or nil }
+        ms = tonumber(p.ms), mt = type(p.mt) == "table" and p.mt or nil, hist = old and old.hist or nil }
     SG.Months:Adopt(p.id, gdb.accounts[p.id])
     if p.hk then SG.Months:Want(p.id, from or sender) end
     for name in pairs(p.chars) do gdb.seen[name] = gdb.seen[name] or p.updated end
@@ -487,7 +488,7 @@ Comm:Register("HELLO", function(msg, sender)
                 if (acc.updated or 0) > (digest[id] or 0) and id ~= msg.id then
                     Comm:Send({ t = "RELAY", id = id, main = acc.main, chars = acc.chars,
                         updated = acc.updated, milestones = acc.milestones,
-                        earned = acc.earned, mk = acc.mk, hk = acc.hk, ms = acc.ms }, "WHISPER", sender)
+                        earned = acc.earned, mk = acc.mk, hk = acc.hk, ms = acc.ms, mt = acc.mt }, "WHISPER", sender)
                 end
             end
             SG:Fire("HELLO_RELAY", msg, sender)
@@ -500,7 +501,7 @@ Comm:Register("HELLO", function(msg, sender)
             C_Timer.After(1 + math.random() * 3, function()
                 Comm:Send({ t = "RELAY", id = id, main = acc.main, chars = acc.chars,
                     updated = acc.updated, milestones = acc.milestones,
-                    earned = acc.earned, mk = acc.mk, hk = acc.hk, ms = acc.ms }, "WHISPER", sender)
+                    earned = acc.earned, mk = acc.mk, hk = acc.hk, ms = acc.ms, mt = acc.mt }, "WHISPER", sender)
             end)
         end
     end
