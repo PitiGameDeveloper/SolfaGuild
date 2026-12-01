@@ -42,7 +42,10 @@ banda no se apuntan ni salen en la ventana (no caben), aunque la kill sí cuenta
 - **En Forever los personajes tienen apellido.** La clave de un personaje es lo que dan `SG:Short`, `SG:MyName` y
   `SG:UnitFull` ("Nombre Apellido"). Nunca usar `UnitName(unit)` a secas ni `strsplit("-", nombre)`. Para susurrar o
   invitar, `SG:Target(nombre)` (`Comm:Send` ya lo hace). Para saber si alguien va en tu grupo, `SG:InMyGroup(nombre)`.
-- **Para saber cómo es Forever**, mirar el cliente instalado: `World of Warcraft\_forever_\Interface\AddOns`
+- **El juego de verdad está en `C:\Juegos\World of Warcraft`** (`_forever_`). El de `C:\Program Files (x86)\World of Warcraft`
+  es una instalación vieja: no usarla. Los datos guardados del GM (perfiles de toda la guild) están en
+  `C:\Juegos\World of Warcraft\_forever_\WTF\Account\404546772#1\SavedVariables\SolfaGuild.lua`: sirven para investigar fallos.
+- **Para saber cómo es Forever**, mirar el cliente instalado: `C:\Juegos\World of Warcraft\_forever_\Interface\AddOns`
   (Attune, MuddyBoots, NeedRoll y AtlasLootClassic ya resuelven muchas de estas cosas). Es mejor fuente que las guías.
 - **Rendimiento mínimo, sobre todo en banda.** Usar eventos raros o `hooksecurefunc`. Si una estadística no se
   puede contar barato, no se hace. Los contadores que
@@ -57,6 +60,14 @@ banda no se apuntan ni salen en la ventana (no caben), aunque la kill sí cuenta
   lista completa de la guild deja de contar, pero sus datos no se tocan (`SG:MyGuildChars`). Si entra otro con el mismo
   nombre y otro `UnitGUID` en el mismo reino, empieza de cero (`Core.lua`); con otro reino es un traslado y los conserva.
 - **Mapa de la guild (`Modules/GuildMap.lua`).** Es código propio, sin librerías: del addon GuildMap no se puede copiar `GuildMapMW.lua`, que es privado. La posición solo se envía mientras alguien tiene el mapa abierto (`MAP_ON` y `POS`) y nunca dentro de una instancia. Las posiciones van con `Comm:SendLossy`: si hay cola no salen y no se reintentan, porque enseguida dejan de valer.
+- **Estadísticas por mes** (`Modules/Months.lua`, decisión del GM): todo lo de PvP, PvE y Cositas se ve por mes (desplegable
+  junto a cerrar, siempre se abre en el mes actual) o en *Forever* (toda la vida). Lo anterior a esta versión es de noviembre de
+  2026 (`Months.FIRST`). No se cuenta nada dos veces: cada personaje guarda una foto de sus contadores al empezar el mes
+  (`c.mb`) y lo del mes es lo de ahora menos la foto; los meses cerrados quedan en `c.mh` y viajan aparte, por cuenta (`HIST`).
+  Un contador nuevo que deba salir por meses tiene que estar en `NUM`/`TAB` de `Months.lua` (las Cositas ya lo están). Las
+  consultas de la ventana usan `SG:PeriodAccounts(mes)` y `SG:StatChars(acc)` en vez de `SG:Accounts()`/`acc.chars`. Ya no hay
+  vista semanal. La pestaña *Hall of Fame* (lo más alto de un solo mes) de momento solo la ve el GM (`GM_ONLY` en `UI/MainFrame.lua`).
+- El LFS ya no tiene botón en la ventana (decisión del GM, 1-dic): el código sigue en `UI/LFS.lua`.
 - Datos nuevos de personaje: si se guardan en `SG:MyChar()` y viajan en el perfil, añadirlos también a
   `restoreFrom` de `Modules/Players.lua` (recupera la cuenta desde la guild si se borra el `WTF`). Mientras
   `SG.restoring` es cierto no se envía el perfil ni salen hitos.

@@ -97,6 +97,7 @@ function SG:RefreshMyChar(loggingOut)
     c.gold = nil   -- de versiones anteriores: el oro actual ya no se guarda
     c.partners = nil  -- de versiones anteriores: ahora son "teams"
     self:CheckWeek(c)
+    self:CheckMonth(c)
     return c
 end
 
@@ -137,13 +138,15 @@ function SG:BuildMyProfile(public)
             earned = (not public) and c.earned or nil,
             played = c.played,
             cositas = c.cositas,
-            dungeons = c.dungeons, zones = c.zones, zonesWeek = c.zonesWeek,
-            teams = topN(c.teams, 15), teamsWeek = topN(c.teamsWeek, 15),
-            dgWeek = c.dgWeek, dgTeams = topN(c.dgTeams, 40), dgTeamsWeek = topN(c.dgTeamsWeek, 40),
+            dungeons = c.dungeons, zones = c.zones,
+            teams = topN(c.teams, 15), dgTeams = topN(c.dgTeams, 40),
         }
     end
     local main = self.db.my.main
     if not chars[main] then main = self:MyName() end
+    -- meses (ver Months.lua): el mío, la sesión más larga de este mes y los cerrados
+    local buckets = self:MyBuckets()
+    local mk, hk, ms = self.Months:ProfileFields(buckets)
     return {
         id = self.db.accountId,
         main = main,
@@ -152,6 +155,8 @@ function SG:BuildMyProfile(public)
         updated = self:Now(),
         milestones = self.db.my.milestones,
         v = self.version,
+        mk = mk, hk = hk, ms = ms,
+        buckets = (not public) and buckets or nil,
     }
 end
 
@@ -185,7 +190,7 @@ function SG:Accounts()
     for id, acc in pairs(gdb.accounts) do
         if id ~= mine.id then
             local copy = { id = id, main = acc.main, updated = acc.updated, chars = {}, milestones = acc.milestones,
-                earned = acc.earned }
+                earned = acc.earned, mk = acc.mk, hk = acc.hk, ms = acc.ms, hist = acc.hist }
             for name, c in pairs(acc.chars or {}) do
                 if owner[name] and owner[name].id == id then copy.chars[name] = c end
             end
@@ -225,7 +230,7 @@ end
 function SG:AccountSum(acc, field)
     if type(acc[field]) == "number" then return acc[field] end
     local total = 0
-    for _, c in pairs(acc.chars or {}) do total = total + (tonumber(c[field]) or 0) end
+    for _, c in pairs(self:StatChars(acc)) do total = total + (tonumber(c[field]) or 0) end
     return total
 end
 
@@ -247,16 +252,16 @@ end
 
 function SG:AccountDungeons(acc)
     local total = 0
-    for _, c in pairs(acc.chars or {}) do
+    for _, c in pairs(self:StatChars(acc)) do
         for _, n in pairs(c.dungeons or {}) do total = total + n end
     end
     return total
 end
 
--- Ranking genérico: devuelve lista ordenada { acc, value }
-function SG:Ranking(valueFn)
+-- Ranking genérico: devuelve lista ordenada { acc, value } (period: mes o "all")
+function SG:Ranking(valueFn, period)
     local out = {}
-    for _, acc in pairs(self:Accounts()) do
+    for _, acc in pairs(self:PeriodAccounts(period)) do
         local v = valueFn(acc)
         -- los demás solo salen si tienen algo; tú siempre, para que veas dónde estás
         if v and (v > 0 or acc.mine) then out[#out + 1] = { acc = acc, value = v or 0 } end
@@ -319,15 +324,17 @@ end
 function SG:BroadcastProfile(channel, target)
     -- recuperando datos: no enviamos una cuenta nueva a cero que tape a la buena
     if not IsInGuild() or self.restoring then return end
-    local p = self:BuildMyProfile(true)
     local guild = not channel or channel == "GUILD"
+    -- antes que el perfil, los meses cerrados que aún no se han enviado
+    if guild then self.Months:SendClosed() end
+    local p = self:BuildMyProfile(true)
     if guild then sentKey = profileKey(p) end
     p.t = "PROF"
     Comm:Send(p, channel or "GUILD", target)
     if guild then dirty = false end
 end
 
-local function storeAccount(p, sender)
+local function storeAccount(p, sender, from)
     local gdb = SG:GuildDB()
     if not gdb or type(p.id) ~= "string" or type(p.chars) ~= "table" then return false end
     if p.id == SG.db.accountId then return false end
@@ -338,7 +345,12 @@ local function storeAccount(p, sender)
         if type(c) == "table" then c.gold, c.earned = nil, nil end
     end
     gdb.accounts[p.id] = { main = p.main, chars = p.chars, updated = p.updated, milestones = p.milestones,
-        earned = tonumber(p.earned) }
+        earned = tonumber(p.earned),
+        -- meses (ver Months.lua); los cerrados que ya teníamos se conservan
+        mk = type(p.mk) == "string" and p.mk or nil, hk = type(p.hk) == "table" and p.hk or nil,
+        ms = tonumber(p.ms), hist = old and old.hist or nil }
+    SG.Months:Adopt(p.id, gdb.accounts[p.id])
+    if p.hk then SG.Months:Want(p.id, from or sender) end
     for name in pairs(p.chars) do gdb.seen[name] = gdb.seen[name] or p.updated end
     -- el GM solo se reconoce si el perfil lo envía el propio GM
     if sender and SG.gmName and sender == SG.gmName and p.chars[sender] then
@@ -382,10 +394,15 @@ local function restoreFrom(p)
     for k, v in pairs(type(p.milestones) == "table" and p.milestones or {}) do
         if db.my.milestones[k] == nil then db.my.milestones[k] = v end
     end
+    local Months = SG.Months
+    local gdb = SG:GuildDB()
+    Months:Restored(p, gdb and gdb.accounts[p.id], Months.Lifetime(p))
     for name, old in pairs(p.chars) do
         if type(old) == "table" then
             local c = db.my.chars[name] or {}
             db.my.chars[name] = c
+            -- lo que llega ya tiene su mes (Months:Restored): no es de este mes
+            local base = c.mb
             c.class = c.class or old.class
             c.level = math.max(n(c.level), n(old.level))
             c.guild = c.guild or g
@@ -414,12 +431,19 @@ local function restoreFrom(p)
             c.earned = math.max(0, n(c.earned) - n(c.seededWith))
             c.seededWith = nil
             c.goldSeeded = true
+            if base then
+                Months.Add(base.v, Months.Diff(old))
+                base.v.played = n(c.played)   -- el tiempo jugado no se suma: es el mayor
+            else
+                c.mb = { k = SG:MonthKey(), v = Months.Snap(c) }
+            end
         end
     end
     local c = db.my.chars[me]
     c.earned = n(c.earned) + n(p.earned)
-    local gdb = SG:GuildDB()
+    if c.mb then c.mb.v.earned = n(c.mb.v.earned) + n(p.earned) end
     if gdb then gdb.accounts[p.id] = nil end
+    Months:Invalidate()
     SG:Print("Datos recuperados de la guild: vuelves a ser " .. tostring(db.my.main) .. ".")
     SG:Fire("RESTORE_DONE")
     SG:MarkDirty()
@@ -463,7 +487,7 @@ Comm:Register("HELLO", function(msg, sender)
                 if (acc.updated or 0) > (digest[id] or 0) and id ~= msg.id then
                     Comm:Send({ t = "RELAY", id = id, main = acc.main, chars = acc.chars,
                         updated = acc.updated, milestones = acc.milestones,
-                        earned = acc.earned }, "WHISPER", sender)
+                        earned = acc.earned, mk = acc.mk, hk = acc.hk, ms = acc.ms }, "WHISPER", sender)
                 end
             end
             SG:Fire("HELLO_RELAY", msg, sender)
@@ -476,7 +500,7 @@ Comm:Register("HELLO", function(msg, sender)
             C_Timer.After(1 + math.random() * 3, function()
                 Comm:Send({ t = "RELAY", id = id, main = acc.main, chars = acc.chars,
                     updated = acc.updated, milestones = acc.milestones,
-                    earned = acc.earned }, "WHISPER", sender)
+                    earned = acc.earned, mk = acc.mk, hk = acc.hk, ms = acc.ms }, "WHISPER", sender)
             end)
         end
     end
@@ -509,7 +533,8 @@ function SG:TryRestoreStored()
     if not gdb then return false end
     local acc, id = accountWith(gdb, self:MyName(), self.db.accountId, self.db.my.formerIds)
     if not acc then return false end
-    restoreFrom({ id = id, main = acc.main, chars = acc.chars, milestones = acc.milestones, earned = acc.earned })
+    restoreFrom({ id = id, main = acc.main, chars = acc.chars, milestones = acc.milestones, earned = acc.earned,
+        mk = acc.mk, ms = acc.ms })
     return true
 end
 
@@ -527,7 +552,7 @@ Comm:Register("RELAY", function(msg, sender)
         restoreFrom(msg)
         return
     end
-    if storeAccount(msg, nil) then SG:Fire("DATA_UPDATED") end
+    if storeAccount(msg, nil, sender) then SG:Fire("DATA_UPDATED") end
 end)
 
 function SG:SendHello()

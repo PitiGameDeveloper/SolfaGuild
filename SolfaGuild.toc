@@ -11,6 +11,7 @@ Comm.lua
 Data\Texts.lua
 Data\Dungeons.lua
 Modules\Players.lua
+Modules\Months.lua
 Modules\Settings.lua
 Modules\Popup.lua
 Modules\Milestones.lua

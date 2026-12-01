@@ -102,7 +102,7 @@ T.cositas = {
     -- oculta hasta probar en Forever si hay peluquería (se sigue contando si existe el evento)
     -- { key = "barber",    title = "Estiloso",          desc = "Cambios de peinado en la peluquería" },
     { key = "earned",    title = "Góblin avaro",       desc = "Oro acumulado", money = true },
-    { key = "ah",        title = "Broker",             desc = "Subastas ganadas en la casa de subastas" },
+    { key = "ah",        title = "Broker",             desc = "Objetos comprados en la casa de subastas" },
     { key = "deaths",    title = "Críagusanos",        desc = "Veces muerto" },
     { key = "crafted",   title = "Manos callosas",     desc = "Objetos fabricados con profesiones" },
     { key = "group",     title = "FOMO",               desc = "Tiempo en grupo o banda", time = true },
@@ -118,11 +118,11 @@ T.cositas = {
     { key = "heal",      title = "Sorakambulancia",    desc = "Curación hecha" },
     { key = "mail",      title = "Cartero",            desc = "Correos enviados" },
     { key = "herbs",     title = "Fumeta",             desc = "Hierbas recogidas" },
-    { key = "jumps",     title = "Bunny Hopper",       desc = "Saltos" },
+    { key = "jumps",     title = "Bunny Hopper",       desc = "Saltos (desde el suelo)" },
     { key = "session",   title = "Adicto al Monster",  desc = "La sesión de juego seguida más larga (sin desconectarse)", time = true },
     { key = "duels",     title = "Solfamicida",        desc = "Duelos ganados a otros Solfamidas" },
-    { key = "orgIdle",   title = "Pasmao",             desc = "Tiempo parado en Orgrimmar", time = true },
-    { key = "orgMove",   title = "Pasmao fit",         desc = "Tiempo moviéndote en Orgrimmar", time = true },
+    { key = "orgIdle",   title = "Pasmao",             desc = "Tiempo parado en una ciudad principal (Orgrimmar, Cima del Trueno o Entrañas)", time = true },
+    { key = "orgMove",   title = "Pasmao fit",         desc = "Tiempo moviéndote por una ciudad principal (Orgrimmar, Cima del Trueno o Entrañas)", time = true },
     { key = "walked",    title = "No pilló el vuelo",  desc = "Yardas recorridas a pie o en montura" },
     { key = "flown",     title = "Va flying", desc = "Yardas recorridas volando" },
 }

@@ -27,22 +27,46 @@ local function guildNameOf(unit)
     end
 end
 
--- Solfamidas de mi grupo (yo incluido), ordenados; nil si no voy con ninguno
-local function groupKey()
-    if not IsInGroup() then return nil end
+-- Solfamidas de mi grupo (yo incluido), ordenados; nil si no voy con ninguno. Los de fuera
+-- de la guild no cuentan: cuatro Solfamidas con un guiri distinto cada vez son el mismo grupo.
+-- Devuelve también si se ha podido leer a todos (el juego puede ocultar nombres en combate).
+local function readGroup()
+    if not IsInGroup() then return nil, true end
     local me, raid = SG:MyName(), IsInRaid()
-    local names, seen = { me }, { [me] = true }
+    local names, seen, all = { me }, { [me] = true }, true
     for i = 1, GetNumGroupMembers() do
         local unit = raid and ("raid" .. i) or ("party" .. i)
-        local name = UnitExists(unit) and guildNameOf(unit)
-        if name and not seen[name] then
-            seen[name] = true
-            names[#names + 1] = name
+        if UnitExists(unit) and not SG:Open(UnitIsUnit(unit, "player")) then
+            if not SG:UnitFull(unit) then all = false end
+            local name = guildNameOf(unit)
+            if name and not seen[name] then
+                seen[name] = true
+                names[#names + 1] = name
+            end
         end
     end
-    if #names < 2 then return nil end
+    if #names < 2 then return nil, all end
     table.sort(names)
-    return table.concat(names, ",")
+    return table.concat(names, ","), all
+end
+
+-- Último grupo leído entero (fuera de combate o al cambiar el grupo): si al matar al jefe
+-- no se puede leer a alguien, vale este.
+local lastGroup   -- { key, size }
+local function rememberGroup()
+    local key, all = readGroup()
+    if all then lastGroup = { key = key, size = IsInGroup() and GetNumGroupMembers() or 0 } end
+end
+SG:On("GROUP_ROSTER_UPDATE", rememberGroup)
+SG:On("PLAYER_ENTERING_WORLD", rememberGroup)
+SG:On("PLAYER_REGEN_ENABLED", rememberGroup)
+
+local function groupKey()
+    local key, all = readGroup()
+    if all then return key end
+    local size = IsInGroup() and GetNumGroupMembers() or 0
+    if lastGroup and lastGroup.size == size then return lastGroup.key end
+    return key
 end
 
 function D:Complete(d)
@@ -133,9 +157,9 @@ local function onEncounterEnd(id, name, _, _, success)
         SG:Debug("Fin de encuentro:", tostring(id), tostring(name), "bien:", tostring(success))
         return
     end
-    -- si el jefe no salía como boss1..5, quizá lo tienes en el objetivo; si no, por el
-    -- nombre del encuentro (dentro de Forever no suele haber otra cosa)
-    d = d or dungeonOfUnit("target")
+    -- si el jefe no salía como boss1..5: por el identificador del encuentro (no depende del
+    -- idioma), el objetivo o el nombre del encuentro (dentro de Forever no suele haber otra cosa)
+    d = d or (id and SG.DungeonByEncounter[id]) or dungeonOfUnit("target")
     if not d and type(name) == "string" then d = SG.DungeonByFinalName[name:lower()] end
     local known = id and encounters()[id]
     if d then
@@ -193,13 +217,12 @@ function D:CharDone(charName, dungeonId)
     return (c.dungeons and c.dungeons[dungeonId] or 0) > 0
 end
 
--- Completaciones de toda la guild (week = true: solo esta semana). Quienes van juntos
+-- Completaciones de toda la guild (period: mes o "all"). Quienes van juntos
 -- apuntan la misma, así que de cada grupo se toma el mayor de lo que dice cada uno (no se
 -- suman); lo que cada personaje hizo sin Solfamidas en su grupo se suma tal cual.
 -- Devuelve las mazmorras { { name, runs } } y los grupos { { accs, runs } }, de más a menos.
-function D:Runs(week)
-    local accounts = SG:Accounts()
-    local wk = week and SG:WeekKey()
+function D:Runs(period)
+    local accounts = SG:PeriodAccounts(period)
     local charToAcc = {}
     for id, acc in pairs(accounts) do
         for name in pairs(acc.chars) do charToAcc[name] = id end
@@ -207,10 +230,10 @@ function D:Runs(week)
     local counts, best = {}, {}   -- [mazmorra] = completaciones; ["mazmorra|cuentas"] = { d, ids, runs }
     for _, acc in pairs(accounts) do
         local mine = {}   -- lo que dice esta cuenta, agrupado por mazmorra y cuentas
-        for _, c in pairs(acc.chars) do
-            if not week or c.weekKey == wk then
+        for _, c in pairs(SG:StatChars(acc)) do
+            do
                 local together = {}   -- [mazmorra] = veces que este personaje iba en grupo
-                for key, n in pairs((week and c.dgTeamsWeek or c.dgTeams) or {}) do
+                for key, n in pairs(c.dgTeams or {}) do
                     local d, group = key:match("^([^|]+)|(.+)$")
                     if d then
                         together[d] = (together[d] or 0) + n
@@ -225,7 +248,7 @@ function D:Runs(week)
                         mine[akey].runs = mine[akey].runs + n
                     end
                 end
-                for d, n in pairs((week and c.dgWeek or c.dungeons) or {}) do
+                for d, n in pairs(c.dungeons or {}) do
                     local alone = n - (together[d] or 0)
                     if alone > 0 then counts[d] = (counts[d] or 0) + alone end
                 end
@@ -268,11 +291,11 @@ function D:Runs(week)
 end
 
 -- Escalafón de mazmorras, igual que el de PvP (ver Texts.pveLadder)
-function D:Ladder(week)
-    local list = SG:Ranking(function(a) return week and SG:AccountWeekDungeons(a) or SG:AccountDungeons(a) end)
+function D:Ladder(period)
+    local list = SG:Ranking(function(a) return SG:AccountDungeons(a) end, period)
     return SG:BuildLadder(list, SG.Texts.pveLadder)
 end
 
-function D:LadderRankOf(acc, week)
-    return SG:LadderRankOf(self:Ladder(week), acc)
+function D:LadderRankOf(acc, period)
+    return SG:LadderRankOf(self:Ladder(period), acc)
 end

@@ -334,6 +334,27 @@ RANDOM_ROLL_RESULT = "%s rolls %d (%d-%d)"
 LOOT_ROLL_ROLLED_NEED = "Need Roll - %d for %s by %s"
 LOOT_ROLL_ROLLED_GREED = "Greed Roll - %d for %s by %s"
 InspectUnit = function() end
+YOU = "You"
+JumpOrAscendStart = function() end
+IsFalling = function() return false end
+-- correo: INBOX[i] = { sender, subject, money, returned, invoice = "buyer"/"seller", item }
+INBOX = {}
+GetInboxHeaderInfo = function(i)
+    local m = INBOX[i]
+    if not m then return nil end
+    return nil, nil, m.sender, m.subject, m.money or 0, 0, 30, m.item and true or false, false, m.returned or false
+end
+GetInboxInvoiceInfo = function(i)
+    local m = INBOX[i]
+    if not m or not m.invoice then return nil end
+    return m.invoice, m.item, "Alguien", 0, 0, 0, 0
+end
+TakeInboxMoney = function() end
+TakeInboxItem = function() end
+AutoLootMailItem = function() end
+-- comercio: lo que ofrece el otro (la unidad "NPC")
+TRADE_MONEY = 0
+GetTargetTradeMoney = function() return TRADE_MONEY end
 -- como en Forever: una envoltura antigua que llama a la función nueva
 DoEmote = function(token, target) return C_ChatInfo.PerformEmote(token, target) end
 hooksecurefunc = function(a, b, c)

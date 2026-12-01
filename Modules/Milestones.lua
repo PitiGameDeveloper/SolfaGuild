@@ -54,17 +54,18 @@ function M:Check(key, list, value, kicker, vars, formatCount)
     end
 end
 
--- Totales de mi cuenta (todos mis personajes de la guild)
-function M:MyTotals()
+-- Totales de mi cuenta (todos mis personajes de la guild). period: mes o "all"/nil (toda la vida)
+function M:MyTotals(period)
     local acc = SG:MyAccount()
+    local pacc = acc
+    if period and period ~= "all" then pacc = SG:PeriodAccounts(period)[acc.id] or acc end
     return {
-        kills = SG:AccountSum(acc, "kills"),
-        earned = SG:AccountSum(acc, "earned"),
-        dungeons = SG:AccountDungeons(acc),
-        killsWeek = SG:AccountWeekKills(acc),
-        dungeonsWeek = SG:AccountWeekDungeons(acc),
-        played = SG:AccountSum(acc, "played"),
+        kills = SG:AccountSum(pacc, "kills"),
+        earned = SG:AccountSum(pacc, "earned"),
+        dungeons = SG:AccountDungeons(pacc),
+        played = SG:AccountSum(pacc, "played"),
         acc = acc,
+        pacc = pacc,
     }
 end
 

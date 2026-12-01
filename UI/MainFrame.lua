@@ -18,9 +18,19 @@ local TAB_ORDER = {
     { key = "pvp",      text = "PvP" },
     { key = "dungeons", text = "PvE" },
     { key = "cositas",  text = "Cositas" },
+    { key = "hof",      text = "Hall of Fame" },
     { key = "events",   text = "Eventos" },
     { key = "admin",    text = "GM" },
 }
+-- pestañas que solo ve el GM (de momento también el Hall of Fame)
+local GM_ONLY = { admin = true, hof = true }
+-- pestañas que cambian con el mes elegido arriba
+local BY_PERIOD = { profile = true, pvp = true, dungeons = true, cositas = true }
+local TOP_DUNGEONS = 10
+
+-- Mes que se está viendo ("all" = Forever). Al abrir la ventana, siempre el actual.
+UI.period = nil
+local function period() return UI.period or SG:MonthKey() end
 
 ---------------------------------------------------------------------------
 -- Helpers de ranking
@@ -48,43 +58,15 @@ local function charDungeons(c)
 end
 
 ---------------------------------------------------------------------------
--- Panel genérico de ranking con modos
+-- Panel de una lista que se rellena con rows() (según el mes elegido)
 ---------------------------------------------------------------------------
-local function makeRankingPanel(parent, modes)
+local function makeListPanel(parent, rows)
     local p = CreateFrame("Frame", nil, parent)
     p:SetAllPoints()
-    p.mode = 1
-    p.modeButtons = {}
-    -- botones de modo centrados en la ventana
-    local BW, GAP = 120, 6
-    local left = -(#modes * BW + (#modes - 1) * GAP) / 2
-    for i, m in ipairs(modes) do
-        local b = W:Button(p, m.text, BW, 22, function() p.mode = i; p:Refresh() end)
-        -- una opción puede traer su propio panel en vez de filas
-        if m.build then
-            m.panel = m.build(p)
-            m.panel:ClearAllPoints()
-            m.panel:SetPoint("TOPLEFT", 8, -32)
-            m.panel:SetPoint("BOTTOMRIGHT", -28, 8)
-            m.panel:Hide()
-        end
-        b:SetPoint("TOPLEFT", p, "TOP", left + (i - 1) * (BW + GAP), -4)
-        p.modeButtons[i] = b
-    end
     p.list = W:List(p)
-    p.list:SetPoint("TOPLEFT", 8, -32)
+    p.list:SetPoint("TOPLEFT", 8, -4)
     p.list:SetPoint("BOTTOMRIGHT", -28, 8)
-    function p:Refresh()
-        for i, b in ipairs(self.modeButtons) do
-            if i == self.mode then b:LockHighlight() else b:UnlockHighlight() end
-        end
-        local m = modes[self.mode]
-        for _, o in ipairs(modes) do
-            if o.panel then o.panel:SetShown(o == m) end
-        end
-        self.list:SetShown(m.rows ~= nil)
-        if m.panel then m.panel:Refresh() else self.list:SetRows(m.rows()) end
-    end
+    function p:Refresh() self.list:SetRows(rows()) end
     return p
 end
 
@@ -105,8 +87,6 @@ local function buildProfile(parent)
         b.rank:SetPoint("TOP", p, "TOP", x, -54)
         b.total = W:BigLabel(p, 18, 1, 1, 1)
         b.total:SetPoint("TOP", p, "TOP", x, -96)
-        b.week = W:BigLabel(p, 13, 1, 1, 1)
-        b.week:SetPoint("TOP", p, "TOP", x + 40, -122)
         return b
     end
     local pvp = block(-165, "PvP")
@@ -121,13 +101,12 @@ local function buildProfile(parent)
     p.wins:SetPoint("BOTTOMRIGHT", -8, 8)
 
     function p:Refresh()
-        local t = SG.Milestones:MyTotals()
-        pvp.rank:SetText(SG.PvP:LadderRankOf(t.acc) or "Sin rango")
+        local per = period()
+        local t = SG.Milestones:MyTotals(per)
+        pvp.rank:SetText(SG.PvP:LadderRankOf(t.acc, per) or "Sin rango")
         pvp.total:SetText(t.kills .. " asesinatos")
-        pvp.week:SetText(t.killsWeek .. " esta semana")
-        pve.rank:SetText(SG.DungeonTracker:LadderRankOf(t.acc) or "Sin rango")
+        pve.rank:SetText(SG.DungeonTracker:LadderRankOf(t.acc, per) or "Sin rango")
         pve.total:SetText(t.dungeons .. " dungeons")
-        pve.week:SetText(t.dungeonsWeek .. " esta semana")
 
         local rows = { { text = "Tus personajes", header = true } }
         -- por nivel y, si empatan, por tiempo jugado
@@ -159,7 +138,7 @@ local function buildProfile(parent)
         self.list:SetRows(rows)
 
         local wins = { { text = "Cositas en las que eres el mejor", header = true } }
-        for _, it in ipairs(SG.Cositas:Board()) do
+        for _, it in ipairs(SG.Cositas:Board(per)) do
             if it.best and it.best.acc.mine then
                 wins[#wins + 1] = {
                     text = "|cffffd100" .. SG:Fmt(it.cat.title) .. "|r",
@@ -179,14 +158,15 @@ end
 ---------------------------------------------------------------------------
 local INDENT = "      "
 
--- Las tres listas de PvP; week = true para contar solo esta semana
-local function pvpRows(week)
+-- Las tres listas de PvP del mes elegido
+local function pvpRows()
+    local per = period()
     local rows = {}
     local function blank() rows[#rows + 1] = { text = " " } end
 
     -- Escalafón: los jugadores llenan los rangos de Texts.pvpLadder en orden
     rows[#rows + 1] = { text = "Ranking de asesinatos", header = true }
-    local ladder, nobody = SG.PvP:Ladder(week)
+    local ladder, nobody = SG.PvP:Ladder(per)
     for _, tier in ipairs(ladder) do
         rows[#rows + 1] = { text = "|cffffd100" .. tier.name .. "|r" }
         for _, it in ipairs(tier.members) do
@@ -200,7 +180,7 @@ local function pvpRows(week)
 
     blank()
     rows[#rows + 1] = { text = "Zonas más sangrientas", header = true }
-    local zones = SG.PvP:Zones(week)
+    local zones = SG.PvP:Zones(per)
     for i, z in ipairs(zones) do
         if i > 5 then break end
         rows[#rows + 1] = { text = z.zone }
@@ -210,7 +190,7 @@ local function pvpRows(week)
 
     blank()
     rows[#rows + 1] = { text = "Asesinatos coordinados", header = true }
-    local teams = SG.PvP:Teams(week)
+    local teams = SG.PvP:Teams(per)
     for _, t in ipairs(teams) do
         local names = {}
         for _, acc in ipairs(t.accs) do names[#names + 1] = SG:ColoredMain(acc) .. you(acc) end
@@ -221,16 +201,14 @@ local function pvpRows(week)
 end
 
 local function buildPvP(parent)
-    return makeRankingPanel(parent, {
-        { text = "Total", rows = function() return pvpRows(false) end },
-        { text = "Semanal", rows = function() return pvpRows(true) end },
-    })
+    return makeListPanel(parent, pvpRows)
 end
 
 -- Escalafón de mazmorras, igual que el de PvP
-local function pveRows(week)
+local function pveRows()
+    local per = period()
     local rows = { { text = "Ranking de mazmorras", header = true } }
-    local ladder, nobody = SG.DungeonTracker:Ladder(week)
+    local ladder, nobody = SG.DungeonTracker:Ladder(per)
     for _, tier in ipairs(ladder) do
         rows[#rows + 1] = { text = "|cffffd100" .. tier.name .. "|r" }
         for _, it in ipairs(tier.members) do
@@ -242,10 +220,11 @@ local function pveRows(week)
         rows[#rows + 1] = { text = INDENT .. SG:ColoredMain(nobody.acc) .. you(nobody.acc), right = num(0) .. " " .. DRAGON }
     end
 
-    local dungeons, groups = SG.DungeonTracker:Runs(week)
+    local dungeons, groups = SG.DungeonTracker:Runs(per)
     rows[#rows + 1] = { text = " " }
     rows[#rows + 1] = { text = "Mazmorras más completadas", header = true }
-    for _, d in ipairs(dungeons) do
+    for i, d in ipairs(dungeons) do
+        if i > TOP_DUNGEONS then break end
         rows[#rows + 1] = { text = d.name }
         rows[#rows + 1] = { text = INDENT .. num(d.runs) .. " " .. DRAGON }
     end
@@ -263,11 +242,7 @@ local function pveRows(week)
 end
 
 local function buildDungeons(parent)
-    return makeRankingPanel(parent, {
-        { text = "Total", rows = function() return pveRows(false) end },
-        { text = "Semanal", rows = function() return pveRows(true) end },
-        { text = "LFS", build = function(p) return SG.UILFS:BuildPanel(p) end },
-    })
+    return makeListPanel(parent, pveRows)
 end
 
 -- Cositas: una fila por categoría con el mejor; al pasar el ratón, de qué va y tu valor
@@ -282,7 +257,7 @@ local function buildCositas(parent)
         if not SG:Feature("cositas") then
             rows[#rows + 1] = { text = "|cffff5555El GM ha desactivado las Cositas: no se cuenta nada nuevo.|r" }
         end
-        for _, it in ipairs(SG.Cositas:Board()) do
+        for _, it in ipairs(SG.Cositas:Board(period())) do
             local cat = it.cat
             local function fmt(v) return cosValue(cat, v) end
             rows[#rows + 1] = {
@@ -295,6 +270,68 @@ local function buildCositas(parent)
         self.list:SetRows(rows)
     end
     return p
+end
+
+---------------------------------------------------------------------------
+-- Pestaña: Hall of Fame (lo más alto conseguido en un solo mes, de todos los meses)
+---------------------------------------------------------------------------
+local HOF_FIRST = {
+    { key = "kills",    title = "Asesinatos", desc = "Asesinatos de jugadores de la %enemy% en un mes" },
+    { key = "dungeons", title = "Dungeons",   desc = "Mazmorras completadas en un mes" },
+}
+
+local function hofValue(acc, cat)
+    if cat.key == "kills" then return SG:AccountSum(acc, "kills") end
+    if cat.key == "dungeons" then return SG:AccountDungeons(acc) end
+    return SG.Cositas:Value(acc, cat.key)
+end
+
+-- { { cat, acc, value, month } } en el orden de las categorías (sin nadie: sin acc)
+function UI:HallOfFame()
+    local cats = {}
+    for _, c in ipairs(HOF_FIRST) do cats[#cats + 1] = c end
+    for _, c in ipairs(SG.Texts.cositas) do cats[#cats + 1] = c end
+    local best = {}
+    for _, mk in ipairs(SG:MonthList()) do
+        local accs = SG:PeriodAccounts(mk)
+        for i, cat in ipairs(cats) do
+            for _, acc in pairs(accs) do
+                local v, count = hofValue(acc, cat)
+                if SG.Cositas:Counts(cat, v, count) then
+                    local b = best[i]
+                    -- si empatan, el mes más antiguo y, en el mismo mes, por nombre
+                    if not b or v > b.value or (v == b.value and b.month == mk and (acc.main or "") < (b.acc.main or "")) then
+                        best[i] = { acc = acc, value = v, month = mk }
+                    end
+                end
+            end
+        end
+    end
+    local out = {}
+    for i, cat in ipairs(cats) do
+        local b = best[i] or {}
+        out[i] = { cat = cat, acc = b.acc, value = b.value, month = b.month }
+    end
+    return out
+end
+
+local function buildHallOfFame(parent)
+    return makeListPanel(parent, function()
+        local rows = { { text = "Hall of Fame: lo más alto en un solo mes", header = true } }
+        for _, it in ipairs(UI:HallOfFame()) do
+            local cat = it.cat
+            local value = cat.key == "kills" and (num(it.value or 0) .. " " .. SKULL)
+                or cat.key == "dungeons" and (num(it.value or 0) .. " " .. DRAGON)
+                or cosValue(cat, it.value or 0)
+            rows[#rows + 1] = {
+                text = "|cffffd100" .. SG:Fmt(cat.title) .. "|r",
+                right = it.acc and (SG:ColoredMain(it.acc) .. you(it.acc) .. "   " .. value
+                    .. "   |cff999999" .. SG:MonthName(it.month) .. "|r") or "|cff888888nadie aún|r",
+                tooltip = { "|cffffd100" .. SG:Fmt(cat.title) .. "|r", SG:Fmt(cat.desc) },
+            }
+        end
+        return rows
+    end)
 end
 
 ---------------------------------------------------------------------------
@@ -580,7 +617,7 @@ end
 ---------------------------------------------------------------------------
 local BUILDERS = {
     profile = buildProfile, pvp = buildPvP, dungeons = buildDungeons,
-    cositas = buildCositas, events = buildEvents, admin = buildAdmin,
+    cositas = buildCositas, hof = buildHallOfFame, events = buildEvents, admin = buildAdmin,
 }
 
 -- Reparte las pestañas visibles por todo el ancho (la de GM solo la ve el GM, sin dejar hueco)
@@ -588,7 +625,7 @@ local function layoutTabs()
     local visible = {}
     for _, t in ipairs(TAB_ORDER) do
         local b = tabs[t.key]
-        local show = t.key ~= "admin" or SG:IsAdmin()
+        local show = not GM_ONLY[t.key] or SG:IsAdmin()
         b:SetShown(show)
         if show then visible[#visible + 1] = b end
     end
@@ -627,10 +664,101 @@ local function build()
     frame.sgTitle:SetPoint("TOPLEFT", BAR_MARGIN, -6)
     frame.sgTitle:SetText(SG.ICON .. " SolfaGuild")
 
-    -- Solfers conectados, a la izquierda del botón de cerrar
+    -- Mes que se ve, a la izquierda del botón de cerrar y tan alto como la barra de arriba.
+    local PERIOD_W, PERIOD_H, ITEM_H = 118, 21, 22
+    local period_ = W:Button(frame, "", PERIOD_W, PERIOD_H, function()
+        if frame.periodMenu:IsShown() then frame.periodMenu:Hide() else frame.periodMenu:Fill() end
+    end)
+    local close = frame.CloseButton
+    if type(close) == "table" and close.GetObjectType then
+        period_:SetPoint("RIGHT", close, "LEFT", 4, 0)
+    else
+        period_:SetPoint("TOPRIGHT", -26, -2)
+    end
+    local fs = period_:GetFontString()
+    if fs then
+        local font, _, flags = fs:GetFont()
+        fs:SetFont(font, 13, flags)
+        fs:ClearAllPoints()
+        fs:SetPoint("LEFT", 6, 0)
+        fs:SetPoint("RIGHT", -6, 0)
+        fs:SetJustifyH("CENTER")
+    end
+    frame.period = period_
+
+    local menu = CreateFrame("Frame", nil, frame)
+    menu:SetFrameStrata("DIALOG")
+    menu:SetPoint("TOPRIGHT", period_, "BOTTOMRIGHT", 0, -1)
+    menu:SetWidth(PERIOD_W)
+    menu:EnableMouse(true)
+    -- Borde: un fondo dorado detrás y el oscuro encima, metido un píxel de pantalla por cada
+    -- lado. Así el borde sale siempre, también abajo (con cuatro texturas de 1 de alto, la de
+    -- abajo se quedaba en nada al redondear con la interfaz a escala menor que 1).
+    local edge = menu:CreateTexture(nil, "BACKGROUND", nil, 0)
+    edge:SetAllPoints()
+    edge:SetColorTexture(0.7, 0.55, 0.2, 0.9)
+    local bg = menu:CreateTexture(nil, "BACKGROUND", nil, 1)
+    bg:SetColorTexture(0.05, 0.03, 0.08, 0.97)
+    -- barra que separa Forever de los meses
+    local SEP_H = 9
+    local sep = menu:CreateTexture(nil, "ARTWORK")
+    sep:SetColorTexture(0.7, 0.55, 0.2, 0.9)
+    function menu:Inset()
+        local scale = self:GetEffectiveScale() or 1
+        local _, h = GetPhysicalScreenSize and GetPhysicalScreenSize()
+        local px = (h and h > 0) and (768 / h) / scale or 1
+        px = math.max(px, 0.5)
+        bg:ClearAllPoints()
+        bg:SetPoint("TOPLEFT", px, -px)
+        bg:SetPoint("BOTTOMRIGHT", -px, px)
+        -- algo más de un píxel de alto: con uno justo podría quedarse en nada al redondear
+        sep:ClearAllPoints()
+        sep:SetPoint("TOPLEFT", 8, -2 - ITEM_H - math.floor(SEP_H / 2))
+        sep:SetPoint("TOPRIGHT", -8, -2 - ITEM_H - math.floor(SEP_H / 2))
+        sep:SetHeight(px * 1.5)
+    end
+    menu.items = {}
+    -- Forever siempre la primera; luego los meses, del más reciente al más antiguo
+    function menu:Fill()
+        local keys, months = { "all" }, SG:MonthList()
+        for i = #months, 1, -1 do keys[#keys + 1] = months[i] end
+        for _, it in ipairs(self.items) do it:Hide() end
+        for i, key in ipairs(keys) do
+            local it = self.items[i]
+            if not it then
+                it = CreateFrame("Button", nil, self)
+                it:SetHeight(ITEM_H)
+                local hl = it:CreateTexture(nil, "HIGHLIGHT")
+                hl:SetAllPoints()
+                hl:SetColorTexture(0.7, 0.55, 1, 0.18)
+                it.label = it:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+                it.label:SetPoint("LEFT", 8, 0)
+                it:SetScript("OnClick", function(b) self:Hide(); UI:SetPeriod(b.key) end)
+                self.items[i] = it
+            end
+            local y = -2 - (i - 1) * ITEM_H - (i > 1 and SEP_H or 0)
+            it:SetPoint("TOPLEFT", 2, y)
+            it:SetPoint("TOPRIGHT", -2, y)
+            it.key = key
+            it.label:SetText((key == period() and "|cffffd100" or "") .. SG:MonthName(key))
+            it:Show()
+        end
+        self:SetHeight(#keys * ITEM_H + SEP_H + 6)
+        self:Inset()
+        self:Show()
+    end
+    menu:Hide()
+    frame.periodMenu = menu
+    -- se cierra al pinchar fuera (si el cliente tiene el evento; las pestañas lo cierran igual)
+    pcall(menu.RegisterEvent, menu, "GLOBAL_MOUSE_DOWN")
+    menu:SetScript("OnEvent", function(self)
+        if self:IsShown() and not self:IsMouseOver() and not period_:IsMouseOver() then self:Hide() end
+    end)
+
+    -- Solfers conectados, a la izquierda del mes
     frame.online = CreateFrame("Frame", nil, frame)
     frame.online:SetSize(60, 20)
-    frame.online:SetPoint("TOPRIGHT", -BAR_MARGIN, -2)
+    frame.online:SetPoint("RIGHT", period_, "LEFT", -8, 0)
     frame.online:EnableMouse(true)
     frame.online:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
@@ -658,7 +786,12 @@ local function build()
         panels[t.key] = panel
     end
 
-    frame:SetScript("OnShow", function() SG:RequestRoster(); UI:Refresh() end)
+    frame:SetScript("OnShow", function()
+        UI.period = SG:MonthKey()   -- siempre se abre en el mes que toca
+        menu:Hide()
+        SG:RequestRoster()
+        UI:Refresh()
+    end)
     frame:Hide()
 end
 
@@ -672,7 +805,9 @@ function UI:Show(key)
             error(err, 0)
         end
     end
+    frame.periodMenu:Hide()   -- cambiar de pestaña cierra el desplegable
     current = key or current or "profile"
+    if GM_ONLY[current] and not SG:IsAdmin() then current = "profile" end
     for k, p in pairs(panels) do p:SetShown(k == current) end
     for k, b in pairs(tabs) do
         if k == current then b:LockHighlight() else b:UnlockHighlight() end
@@ -682,9 +817,22 @@ function UI:Show(key)
     self:Refresh()
 end
 
+-- Cambia el mes que se ve ("all" = Forever)
+function UI:SetPeriod(key)
+    self.period = key
+    self:Refresh()
+end
+
+local function updatePeriod()
+    frame.period:SetText(SG:MonthName(period()))
+    frame.period:SetShown(BY_PERIOD[current] == true)
+    if not BY_PERIOD[current] then frame.periodMenu:Hide() end
+end
+
 function UI:Refresh()
     if not frame or not frame:IsShown() then return end
     layoutTabs()
+    updatePeriod()
     local p = panels[current]
     if p and p.Refresh then p:Refresh() end
 end

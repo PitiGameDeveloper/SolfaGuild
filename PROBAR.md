@@ -26,7 +26,7 @@ Antes de empezar, activa `/sg debug`: enseña en el chat cada muerte honorable. 
 - [ ] En un campo de batalla o una mazmorra no suma.
 - [ ] Un nivel 60 que mata a un nivel 20 no suma.
 - [ ] Un nivel 60 ayudando a un nivel 20: al 60 no le cuenta, y no sale como asesinato en grupo. Ver si al 20 le cuenta o no (lo decide el juego).
-- [ ] La kill suma en su zona, en el escalafón total y en el semanal.
+- [ ] La kill suma en su zona, en el escalafón del mes y en Forever.
 - [ ] La primera kill de la cuenta saca la carta, y su botón **Ver PvP** abre el addon en la pestaña PvP. Las siguientes no sacan nada. El texto cabe en la carta.
 
 ## 3. Asesinatos en grupo
@@ -72,7 +72,9 @@ Antes de empezar, activa `/sg debug`: enseña en el chat cada muerte honorable. 
   menos seguros: *Durgen Martillo Funesto/Fúnebre*, *Señor supremo Vermiothalak*, y Krol'dok y Faucenegra, que aún no tienen ninguno.
 - [ ] **Aviso de primera mazmorra**: al subir al nivel de la primera mazmorra (el `min` más bajo de `Data/Dungeons.lua`, ahora 13) sale la carta con su título entero en la ventana (`PLAYER_LEVEL_UP` debe dar el nivel), y **Ver PvE** abre la pestaña PvE. Comprobar que ese nivel es de verdad el mínimo para entrar.
 - [ ] **Mazmorras más completadas y grupos**: los Solfamidas que van juntos suman **una** completación y salen como grupo; por separado, una cada uno. Comprobar que dentro de la instancia el juego da los nombres del grupo (`UnitName`, sin valores ocultos); si no, cuentan por separado. Quien está en el grupo pero fuera de la instancia también sale en el grupo.
+- [ ] **Grupo con guiris** (1-dic: Brujo Dido, Nomakita Solfamida, Nozes One e Hilead Muerte, con un guiri distinto cada vez, salían con una sola mazmorra juntos). El guiri nunca ha contado para el grupo; ahora, si al matar al jefe el juego oculta algún nombre, vale el último grupo leído entero (`rememberGroup` en `Modules/Dungeons.lua`: al cambiar el grupo, al entrar y al salir de combate). Hacer dos mazmorras los cuatro con guiris distintos y mirar que en PvE salen los cuatro juntos con 2. Si no, con `/dump SG:MyChar().dgTeams` ver qué grupo se ha apuntado en cada uno.
 - [ ] **Niveles**: las guías no coinciden. Las 6 de la captura van con sus niveles y las demás con los de AtlasLootClassic y NeedRoll. Se usa un solo rango; el nivel real para entrar suele ser menor.
+- [ ] **Por identificador de encuentro** (`FINAL_ENCOUNTERS` en `Data/Dungeons.lua`, sacados de ForeverDungeonJournal): 1-dic, Prisión de Alcaz no había contado nunca a nadie (el nombre de Blazeroar no coincidía en el cliente en español). Ahora vale el identificador 3409. Hacer Alcaz y mirar con `/sg debug` que sale "mazmorra: alcaz". Krol'dok y Faucenegra aún no tienen identificador de jefe final: apuntarlo de `/sg debug` cuando alguien las acabe.
 - [ ] **Jefes sin NPC ID** (aún no se marcan como completadas): Bastión de Krol'dok, Prisión de Alcaz (Blazeroar), Fuerte Faucenegra y La Terraza del Creador (Nanaya).
 - [ ] **Jefes sin confirmar**: La Ciudad Sumergida (Min'Loth) y Ciudad de Dalaran (valen Lyn y la Sombra del Archimago).
 - [ ] **Nombres en español**: *Salón de los Thanes* y *Sitio de Excavación: Los Humedales* son una suposición; el resto de las nuevas salen de la traducción de Attune.
@@ -87,7 +89,8 @@ Antes de empezar, activa `/sg debug`: enseña en el chat cada muerte honorable. 
 - [ ] **Críagusanos**: cada muerte suma una sola vez, también al liberar el espíritu.
 - [ ] **Estiloso**: está oculta (comentada en `T.cositas` de `Data/Texts.lua`). Si hay peluquería y salta `BARBER_SHOP_APPEARANCE_APPLIED`, se descomenta; si no hay, se borra.
 - [ ] **Meta chaser**: cuenta `ConfirmTalentWipe`. Si Forever reinicia talentos de otra forma, hay que contarlo de otra manera.
-- [ ] **Broker** y **Manos callosas**: siguen existiendo `ERR_AUCTION_WON_S`, `LOOT_ITEM_CREATED_SELF` y `LOOT_ITEM_CREATED_SELF_MULTIPLE`.
+- [ ] **Broker**: cuenta al sacar del correo el objeto comprado en la subasta (pujando o con compra inmediata): `GetInboxInvoiceInfo` debe dar `"buyer"` en esa carta, y `TakeInboxItem`/`AutoLootMailItem` existir. Comprar algo, recogerlo del buzón y mirar que suma 1 (también con un addon de correo como Postal). Una venta o un correo normal no suman.
+- [ ] **Manos callosas**: siguen existiendo `LOOT_ITEM_CREATED_SELF` y `LOOT_ITEM_CREATED_SELF_MULTIPLE`.
 - [ ] **Fumeta**: recoger hierbas suma (hechizo 2366, se compara por nombre).
 - [ ] **Camper**: suma en territorio enemigo. 11-nov: en Loch Modan (Horda) no sumaba, así que el juego no daba `hostile`. Ahora
   también mira la lista `FACTION_LAND` de `Modules/Cositas.lua` (mapas de Classic). Comprobar que suma en Loch Modan y que
@@ -96,10 +99,12 @@ Antes de empezar, activa `/sg debug`: enseña en el chat cada muerte honorable. 
   son de ninguna facción y por eso no están en la lista: Monte Hyjal (2482) y Riverglades (2548), en disputa; Isla de Zephras
   (2521), inicio de los Cielonatos de las dos facciones. Al entrar en cada una, comprobar que el juego dice "en disputa" (o
   "santuario"); si alguna dice "Territorio de la Alianza/Horda", añadirla a `FACTION_LAND`.
-- [ ] **Bunny Hopper**, **Ludópata**, **Ninja**, **Stalker** y **Sobón**: suman (`JumpOrAscendStart`, `RandomRoll`, `RollOnLoot`, `InspectUnit`, `C_ChatInfo.PerformEmote`). Si una de esas funciones no existe, la categoría se queda a 0 sin dar error.
-- [ ] **Potra** (media de tiradas): un `/roll` (de 1 a 100) suma su resultado (`CHAT_MSG_SYSTEM` con `RANDOM_ROLL_RESULT`), y al repartir botín también las tiradas de Necesidad y Codicia (`CHAT_MSG_LOOT` con `LOOT_ROLL_ROLLED_NEED`/`_GREED`). Comprobar que en la línea de tu propia tirada sale tu nombre (con o sin apellido) y no "tú": si sale otra cosa, no suma. Las de los demás no deben sumarte.
+- [ ] **Bunny Hopper**: solo suma el salto desde el suelo; pulsar espacio en el aire no. Se mira `IsFalling()` justo al pulsar: si el juego ya diera "cayendo" en ese momento, sumaría como mucho uno cada 1,5 s (`JUMP_AIR`). Saltar 10 veces seguidas y mirar que suma 10; luego spamear espacio durante un salto y mirar que suma 1.
+- [ ] **Ludópata**, **Ninja**, **Stalker** y **Sobón**: suman (`JumpOrAscendStart`, `RandomRoll`, `RollOnLoot`, `InspectUnit`, `C_ChatInfo.PerformEmote`). Si una de esas funciones no existe, la categoría se queda a 0 sin dar error.
+- [ ] **Potra** (media de tiradas): un `/roll` (de 1 a 100) suma su resultado (`CHAT_MSG_SYSTEM` con `RANDOM_ROLL_RESULT`), y al repartir botín también las tiradas de Necesidad y Codicia (`CHAT_MSG_LOOT` con `LOOT_ROLL_ROLLED_NEED`/`_GREED`). Comprobar que en la línea de tu propia tirada sale tu nombre (con o sin apellido, también como enlace de jugador) o "tú" (`YOU`): si sale otra cosa, no suma. 1-dic: parecía que Necesidad y Codicia no sumaban. Probar Necesidad y Codicia en una mazmorra con `/dump SG:MyChar().cositas.rollCount` antes y después; si no sube, copiar la línea exacta del chat. Ver también si dentro de la mazmorra los mensajes de botín vienen ocultos (`issecretvalue`): entonces no se pueden leer y habría que buscar otra vía (`C_LootHistory`).
+- [ ] **Góblin avaro**: el oro que llega de un alter propio o de otro Solfamida (por correo o comerciando) no suma: es un préstamo que se devuelve. Un correo devuelto tampoco. Comprobar que el nombre del remitente del correo y el de la unidad `"NPC"` al comerciar se reconocen (con o sin apellido) y que `GetTargetTradeMoney` y `TRADE_ACCEPT_UPDATE` existen. Vender a alguien de fuera sí suma.
 - [ ] **Solfamicida**: ganar un duelo a otro Solfamida suma (`CHAT_MSG_SYSTEM` con `DUEL_WINNER_KNOCKOUT` y `DUEL_WINNER_RETREAT`), también si huye, uno cada 2 min; perder, ganar a alguien de fuera o un duelo ajeno, no. Probar también un duelo a muerte: la línea puede ser otra y entonces no sumaría.
-- [ ] **Pasmao** y **Pasmao fit**: en Orgrimmar (mapa 1454, también en sus zonas interiores), parado, también en montura o ausente (AFK), suma a Pasmao, y moviéndote, a pie o en montura, a Pasmao fit (`GetUnitSpeed`).
+- [ ] **Pasmao** y **Pasmao fit**: en una ciudad principal (Orgrimmar 1454, Cima del Trueno 1456 o Entrañas 1458, también en sus zonas interiores; `CAPITALS` en `Modules/Cositas.lua`), parado, también en montura o ausente (AFK), suma a Pasmao, y moviéndote, a pie o en montura, a Pasmao fit (`GetUnitSpeed`).
 - [ ] **No pilló el vuelo** (a pie, en montura o por el suelo) y **Va flying** (`IsFlying()` o taxi, `UnitOnTaxi`): suman yardas en horizontal con `C_Map.GetPlayerMapPosition` + `C_Map.GetWorldPosFromMapPos`. Comprobar: que cada una suma solo en su caso (volando no suma a pie, a pie no suma a volando); que el taxi suma a la de volar; que caer (`IsFalling`) y nadar no suman a ninguna; que una montura terrestre suma a pie; que un movimiento de menos de 10 yardas (spam de teclas) no suma; y que las coordenadas no vienen ocultas (`issecretvalue`) en Forever (si vienen ocultas, no suma nada).
 - [ ] **Topes contra macros**: `/hug` con otro jugador de objetivo suma; sin objetivo, a un PNJ o a ti, no. Repetirlo no suma hasta pasados 2 min, tampoco a otra persona; un `/reload` no lo reinicia. `/hug Fulano` solo suma si lo tienes de objetivo o va en tu grupo. Comprobar que al clicar en un jugador para inspeccionarlo cuenta (Stalker), que `/roll` suma uno por minuto y el correo uno cada 30 s.
 - [ ] Nota musical en los susurros de compañeros y aviso de invitación (`ChatFrameUtil.AddMessageEventFilter`, `StaticPopup_Resize`).
@@ -116,7 +121,13 @@ Antes de empezar, activa `/sg debug`: enseña en el chat cada muerte honorable. 
 - [ ] Con la pestaña de MuddyBoots abierta en el mapa, ese addon oculta lo de otros addons: ver que al volver a la otra pestaña vuelven a salir los puntos.
 - [ ] Apagar *Mapa de la guild* en la pestaña GM quita los puntos a todos.
 
-## 9. Otros
-- [ ] Semana: el escalafón semanal se reinicia con el reinicio del juego (`C_DateAndTime.GetSecondsUntilWeeklyReset`; si no existe, se usa el miércoles a las 05:00 del PC).
+## 9. Meses y Hall of Fame (`Modules/Months.lua`)
+- [ ] La ventana se abre siempre en el mes actual. El desplegable de la barra de arriba (a la izquierda de cerrar) tiene *Forever* primero y luego los meses del más reciente a noviembre, sin el año. El botón ocupa la barra de arriba a abajo como el de cerrar (se ancla a `frame.CloseButton`), la flecha va pegada a la derecha y ocupa todo su alto, y no pisa el número de conectados. La lista se ve por encima de todo y se cierra al elegir, al cambiar de pestaña o al pinchar fuera (`GLOBAL_MOUSE_DOWN`).
+- [ ] Lo de antes de esta versión sale en *Noviembre 2026* y lo nuevo en el mes actual. *Forever* es la suma de todo.
+- [ ] Lo de otro jugador sale igual en su PC y en el tuyo, también lo de sus meses pasados (llegan con el mensaje `HIST`).
+- [ ] **Cambio de mes**: estar conectado al pasar a otro mes (o entrar el día 1). El mes que acaba se queda con lo suyo y el nuevo empieza a cero. La fecha es la del servidor (`GetServerTime`) con la hora del PC.
+- [ ] Hall of Fame: solo lo ve el GM (y sus alters). Sale lo más alto de un solo mes de cada categoría, con quién y en qué mes.
+- [ ] Un jugador con la versión anterior sale con todo en noviembre hasta que actualiza.
+- [ ] Semana: aún se cuenta (`killsWeek`, `dungeonsWeek`), pero ya no se enseña.
 - [ ] Eventos: crearlos, que lleguen a los demás y que salte el aviso.
 - [ ] Crear un evento en el calendario del WoW (depende de la API del cliente y de los permisos de guild).

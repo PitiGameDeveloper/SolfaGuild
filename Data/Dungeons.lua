@@ -99,14 +99,31 @@ local FINAL_NAMES = {
     scholo = { "Maestro oscuro Gandling", "Darkmaster Gandling" },
 }
 
+-- Identificador del encuentro del jefe final (el primer valor de ENCOUNTER_END). Es lo más
+-- seguro: no depende del idioma. 1-dic: Prisión de Alcaz no contaba nunca porque en el cliente
+-- en español el nombre de Blazeroar no coincidía. Identificadores de ForeverDungeonJournal
+-- (Data/RunLogEncounters.lua) y jefes finales de MuddyBoots; algunas mazmorras tienen dos.
+local FINAL_ENCOUNTERS = {
+    rfc = { 431, 433, 2733, 2735 }, thanes = { 3496 }, ruins = { 3354 }, wc = { 592 },
+    vc = { 167, 2747 }, sfk = { 471, 2755 }, bfd = { 226, 2767, 2910 }, stocks = { 2760 },
+    excav = { 3482 }, dalaran = { 3303, 3310 }, gnomer = { 382 }, rfk = { 443, 2778 },
+    smgy = { 445, 2779 }, smlib = { 447 }, smarm = { 448 }, smcath = { 450 }, drowned = { 3479 },
+    rfd = { 437, 2785 }, ulda = { 554 }, zf = { 600 }, mara = { 429 }, alcaz = { 3409 },
+    st = { 493 }, brd = { 245 }, lbrs = { 275 }, ubrs = { 280, 3069 }, dme = { 346 },
+    dmw = { 361 }, dmn = { 368 }, shaper = { 3502 }, stratl = { 478 }, stratu = { 484 },
+    scholo = { 2801 },
+}
+
 SG.DungeonById = {}
 SG.DungeonByBoss = {}
 SG.DungeonByFinalName = {}
+SG.DungeonByEncounter = {}
 for _, d in ipairs(SG.Dungeons) do
     d.art = LOADING_SCREEN[d.id]
     SG.DungeonById[d.id] = d
     for _, npc in ipairs(d.bosses) do SG.DungeonByBoss[npc] = d end
     for _, name in ipairs(FINAL_NAMES[d.id] or {}) do SG.DungeonByFinalName[name:lower()] = d end
+    for _, id in ipairs(FINAL_ENCOUNTERS[d.id] or {}) do SG.DungeonByEncounter[id] = d end
 end
 
 -- Funciones que puede hacer cada clase. Una clase que no esté aquí solo hace DPS.

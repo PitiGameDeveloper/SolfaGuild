@@ -302,20 +302,14 @@ if not SG.HasCombatLog then
 end
 
 ---------------------------------------------------------------------------
--- Estadísticas de guild (week = true: solo esta semana)
+-- Estadísticas de guild (period: mes o "all")
 ---------------------------------------------------------------------------
-local function charField(c, field, week)
-    if not week then return c[field] end
-    if c.weekKey ~= SG:WeekKey() then return nil end
-    return c[field .. "Week"]
-end
-
 -- Zonas con al menos un asesinato (sumando a toda la guild), de más a menos
-function PvP:Zones(week)
+function PvP:Zones(period)
     local zones = {}
-    for _, acc in pairs(SG:Accounts()) do
-        for _, c in pairs(acc.chars) do
-            for z, k in pairs(charField(c, "zones", week) or {}) do zones[z] = (zones[z] or 0) + k end
+    for _, acc in pairs(SG:PeriodAccounts(period)) do
+        for _, c in pairs(SG:StatChars(acc)) do
+            for z, k in pairs(c.zones or {}) do zones[z] = (zones[z] or 0) + k end
         end
     end
     local arr = {}
@@ -332,8 +326,8 @@ end
 -- Asesinatos coordinados: equipos de 2 a 5 cuentas, de más a menos kills.
 -- Cada participante apunta el mismo asesinato, así que por equipo se toma el
 -- mayor de lo que dice cada uno (no se suman).
-function PvP:Teams(week)
-    local accounts = SG:Accounts()
+function PvP:Teams(period)
+    local accounts = SG:PeriodAccounts(period)
     local charToAcc = {}
     for id, acc in pairs(accounts) do
         for name in pairs(acc.chars) do charToAcc[name] = id end
@@ -341,8 +335,8 @@ function PvP:Teams(week)
     local best = {}   -- [clave de cuentas] = { ids, kills }
     for _, acc in pairs(accounts) do
         local mine = {}   -- lo que dice esta cuenta, agrupado por equipo de cuentas
-        for _, c in pairs(acc.chars) do
-            for key, k in pairs(charField(c, "teams", week) or {}) do
+        for _, c in pairs(SG:StatChars(acc)) do
+            for key, k in pairs(c.teams or {}) do
                 local ids, seen = {}, {}
                 for name in key:gmatch("[^,]+") do
                     local id = charToAcc[name]
@@ -372,12 +366,12 @@ function PvP:Teams(week)
 end
 
 -- Escalafón (ver Texts.pvpLadder)
-function PvP:Ladder(week)
-    local list = SG:Ranking(function(a) return week and SG:AccountWeekKills(a) or SG:AccountSum(a, "kills") end)
+function PvP:Ladder(period)
+    local list = SG:Ranking(function(a) return SG:AccountSum(a, "kills") end, period)
     return SG:BuildLadder(list, SG.Texts.pvpLadder)
 end
 
 -- Rango del escalafón de una cuenta (nil = sin asesinatos)
-function PvP:LadderRankOf(acc, week)
-    return SG:LadderRankOf(self:Ladder(week), acc)
+function PvP:LadderRankOf(acc, period)
+    return SG:LadderRankOf(self:Ladder(period), acc)
 end

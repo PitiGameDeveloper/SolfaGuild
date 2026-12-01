@@ -33,6 +33,7 @@ local CUDDLY = { HUG = true, KISS = true, PET = true, CUDDLE = true, TICKLE = tr
 -- nombres de jabalí (cliente en español o en inglés)
 local BOAR_NAMES = { "jaba", "boar" }
 local HERB_SPELL = 2366        -- Recoger hierbas (todos los rangos se llaman igual)
+local JUMP_AIR = 1.5           -- s: más de lo que dura un salto normal en el aire
 
 local stats       -- SG:MyChar().cositas (nil hasta entrar al juego)
 local enabled = true
@@ -78,7 +79,6 @@ end
 
 local CREATED_MULTI = toPattern(LOOT_ITEM_CREATED_SELF_MULTIPLE)
 local CREATED       = toPattern(LOOT_ITEM_CREATED_SELF)
-local AUCTION_WON   = toPattern(ERR_AUCTION_WON_S)
 
 -- Línea de fin de duelo. El juego da "%1$s" al ganador y "%2$s" al perdedor, en el orden de
 -- cada idioma. Devuelve el patrón y en qué captura sale el ganador.
@@ -230,6 +230,21 @@ end)
 
 SG:On("MAIL_SEND_SUCCESS", function() addLimited("mail") end)
 
+-- Broker: un objeto comprado en la casa de subastas (pujando o con compra inmediata) llega
+-- por correo con factura de comprador. Cuenta al sacarlo del correo, una vez por carta.
+local boughtSeen = {}   -- [carta] = GetTime()
+local function onTakeMail(index)
+    if type(index) ~= "number" or not GetInboxInvoiceInfo then return end
+    local kind, item = GetInboxInvoiceInfo(index)
+    if kind ~= "buyer" then return end
+    local _, _, sender, subject = GetInboxHeaderInfo(index)
+    local key = tostring(sender) .. "|" .. tostring(subject) .. "|" .. tostring(item)
+    local now = GetTime()
+    if boughtSeen[key] and now - boughtSeen[key] < 5 then return end
+    boughtSeen[key] = now
+    add("ah")
+end
+
 SG:On("CHAT_MSG_LOOT", function(msg)
     if not msg then return end
     local _, n = nil, nil
@@ -238,8 +253,13 @@ SG:On("CHAT_MSG_LOOT", function(msg)
     elseif CREATED and msg:match(CREATED) then add("crafted") end
 end)
 
--- El nombre de la línea puede venir con o sin apellido
+-- El nombre de la línea puede venir con o sin apellido, como enlace de jugador
+-- ("|Hplayer:Ana|h[Ana]|h") o, en algunas líneas, como "tú" (YOU)
 local function isMe(name)
+    if type(name) ~= "string" then return false end
+    name = name:match("|h%[?([^%]|]+)%]?|h") or name
+    name = strtrim(name)
+    if YOU and name:lower() == YOU:lower() then return true end
     return SG:Short(name) == SG:MyName() or name == SG:Open((UnitName("player")))
 end
 
@@ -267,7 +287,6 @@ end
 SG:On("CHAT_MSG_SYSTEM", function(msg)
     msg = SG:Open(msg)
     if type(msg) ~= "string" then return end
-    if AUCTION_WON and msg:match(AUCTION_WON) then add("ah") end
     onDuelLine(msg)
     local roll = argsOf(ROLL_LINE, msg)
     if roll and isMe(roll[1]) and tonumber(roll[3]) == 1 and tonumber(roll[4]) == 100 then addRoll(roll[2]) end
@@ -446,12 +465,31 @@ barber:SetScript("OnEvent", function() add("barber") end)
 ---------------------------------------------------------------------------
 -- Contadores de tiempo y sesión
 ---------------------------------------------------------------------------
-local ORGRIMMAR = 1454     -- identificador del mapa: vale en cualquier idioma
+-- Ciudades principales (identificador del mapa: vale en cualquier idioma)
+local CAPITALS = {
+    [1454] = true,   -- Orgrimmar
+    [1456] = true,   -- Cima del Trueno
+    [1458] = true,   -- Entrañas
+}
+Cos.CAPITALS = CAPITALS
+
+-- ¿Estoy en una ciudad principal? El mapa o el que lo contiene (un barrio, una cueva...)
+local function inCapital()
+    local Mp = C_Map
+    if not (Mp and Mp.GetBestMapForUnit) then return false end
+    local id = SG:Open(Mp.GetBestMapForUnit("player"))
+    for _ = 1, 3 do
+        if not id then return false end
+        if CAPITALS[id] then return true end
+        local info = Mp.GetMapInfo and Mp.GetMapInfo(id)
+        id = info and info.parentMapID
+    end
+    return false
+end
 
 -- Pasmao y Pasmao fit, por la velocidad: en montura también. Pasmao cuenta aunque estés ausente.
-local function tickOrgrimmar()
-    local map = C_Map and C_Map.GetBestMapForUnit and SG:Open(C_Map.GetBestMapForUnit("player"))
-    if map ~= ORGRIMMAR then return end
+local function tickCapital()
+    if not inCapital() then return end
     local speed = GetUnitSpeed and SG:Open((GetUnitSpeed("player")))
     if type(speed) == "number" then add(speed > 0 and "orgMove" or "orgIdle", TICK) end
 end
@@ -568,6 +606,8 @@ local function tick()
     if not enabled then return end
     local len = now - c.sessionStart
     if len > (stats.session or 0) then stats.session = len end
+    SG:CheckMonth(c)
+    SG:MonthSession(c, len)
 
     -- En Forever estos valores pueden venir ocultos: SG:Open los deja en nil
     local afk = SG:Open(UnitIsAFK("player")) and true or false
@@ -575,7 +615,7 @@ local function tick()
     moveTick(afk)
     if not afk and SG:Open(IsSwimming()) then add("swim", TICK) end
     if not afk and inEnemyLand() then add("enemyLand", TICK) end
-    tickOrgrimmar()
+    tickCapital()
     if SG:Open(UnitIsGhost("player")) then add("ghost", TICK) end
     if inGroup() then add("group", TICK) end
 end
@@ -631,10 +671,19 @@ function Cos:OnLogin()
         end)
     end
 
+    -- Pulsar espacio en el aire también llama a la función: solo cuenta si estás en el suelo.
+    -- Si el juego ya diera "cayendo" justo al empezar el salto, al menos cuenta uno cada JUMP_AIR s.
+    local lastJump = -math.huge
     hook("JumpOrAscendStart", function()
-        if not SG:Open(IsSwimming()) and not SG:Open(IsFlying and IsFlying()) then add("jumps") end
+        if SG:Open(IsSwimming()) or SG:Open(IsFlying and IsFlying()) then return end
+        local now = GetTime()
+        if SG:Open(IsFalling and IsFalling()) and now - lastJump < JUMP_AIR then return end
+        lastJump = now
+        add("jumps")
     end)
     hook("RandomRoll", function() addLimited("rolls") end)
+    hook("TakeInboxItem", onTakeMail)
+    hook("AutoLootMailItem", onTakeMail)
     hook("RollOnLoot", function(_, rollType) if rollType == LOOT_NEED then add("need") end end)
     hook("ConfirmTalentWipe", function() add("respec") end)
     hook("InspectUnit", function(unit)
@@ -667,7 +716,7 @@ function Cos:Value(acc, key)
         return count > 0 and self:Value(acc, "rollSum") / count or 0, count
     end
     local total = 0
-    for _, c in pairs(acc.chars or {}) do
+    for _, c in pairs(SG:StatChars(acc)) do
         local v = type(c.cositas) == "table" and tonumber(c.cositas[key]) or 0
         if key == "session" then
             if v > total then total = v end
@@ -678,9 +727,14 @@ function Cos:Value(acc, key)
     return total
 end
 
--- Lista de categorías con el mejor de cada una y tu valor
-function Cos:Board()
-    local accounts = SG:Accounts()
+-- ¿Vale este valor para la clasificación? (una media con pocas tiradas, no)
+function Cos:Counts(cat, v, count)
+    return v > 0 and (not cat.avg or (count or 0) >= self.MIN_ROLLS)
+end
+
+-- Lista de categorías con el mejor de cada una y tu valor (period: mes o "all")
+function Cos:Board(period)
+    local accounts = SG:PeriodAccounts(period)
     local out = {}
     for _, cat in ipairs(SG.Texts.cositas) do
         local best, mine = nil, 0
@@ -688,8 +742,7 @@ function Cos:Board()
             local v, count = self:Value(acc, cat.key)
             if acc.mine then mine = v end
             -- una media con pocas tiradas no vale: con una sola de 100 se ganaría
-            local enough = not cat.avg or (count or 0) >= self.MIN_ROLLS
-            if v > 0 and enough and (not best or v > best.value) then best = { acc = acc, value = v } end
+            if self:Counts(cat, v, count) and (not best or v > best.value) then best = { acc = acc, value = v } end
         end
         out[#out + 1] = { cat = cat, best = best, mine = mine }
     end

@@ -105,6 +105,8 @@ def t_chars():
     w = World(True)
     a = w.add('a', {'Ana Uno': {'class': 'MAGE', 'level': 20}}, 'Ana Uno')
     b = w.add('b', {'Beto Dos': {'class': 'MAGE', 'level': 20}}, 'Beto Dos')
+    # la sesión más larga usa el reloj del PC: parado, para que no cambie el perfil
+    for x in (a, b): x.ev('time = function() return 1800000000 end')
     w.start(12)
     def sends():
         return sum(1 for s in w.sent if s[0] == 'PROF' and s[1] == 'Ana Uno' and s[2] == 'GUILD')
@@ -718,12 +720,8 @@ def t_ui():
     a = w.add('a', {'Ana Uno': {'class': 'WARRIOR', 'level': 30, 'done': ['vc', 'dalaran']}}, 'Ana Uno')
     b = w.add('b', {'Beto Dos': {'class': 'MAGE', 'level': 30, 'gm': True}}, 'Beto Dos')
     w.start()
-    a.rt.execute('''
-        local o = SG.UILFS.BuildPanel
-        SG.UILFS.BuildPanel = function(s, p) __panel = o(s, p); __pve = p; return __panel end
-    ''')
     a.ev('SG.UI:Show("profile")')
-    for tab in ('pvp', 'dungeons', 'cositas', 'events', 'admin', 'profile'):
+    for tab in ('pvp', 'dungeons', 'cositas', 'hof', 'events', 'admin', 'profile'):
         a.ev('SG.UI:Show(%r)' % tab)
     check('todas las pestañas sin error', not a.errors and not [p for p in a.prints if 'error:' in p], (a.errors[:2], a.prints[-2:]))
     a.ev('SG.UI:Show("dungeons")')
@@ -731,13 +729,26 @@ def t_ui():
     a.ev('SolfaGuildFrame.online:GetScript("OnEnter")(SolfaGuildFrame.online)')
     check('tooltip de conectados', a.ret('GameTooltip:GetText()') == 'Solfamiders conectados', a.ret('GameTooltip:GetText()'))
     a.ev('SolfaGuildFrame.online:GetScript("OnLeave")(SolfaGuildFrame.online)')
-    check('modos Total, Semanal, LFS', a.ret('#__pve.modeButtons') == 3)
-    a.ev('__pve:Refresh()')
-    check('panel LFS oculto en Total', a.ret('__panel:IsShown()') is False)
-    check('lista visible en Total', a.ret('__pve.list:IsShown()') is True)
-    a.ev('__pve.modeButtons[3]:Click()')
-    check('al pulsar LFS se ve', a.ret('__panel:IsShown()') is True)
-    check('la lista se oculta', a.ret('__pve.list:IsShown()') is False)
+    print(' meses y Hall of Fame')
+    cur = a.ret('SG:MonthKey()')
+    check('se abre en el mes actual', a.ret('SG.UI.period') == cur and a.ret('SG:MonthName(%r)' % cur) == a.ret('SolfaGuildFrame.period:GetText()'), a.ret('SolfaGuildFrame.period:GetText()'))
+    check('el mes se ve en PvE', a.ret('SolfaGuildFrame.period:IsShown()') is True)
+    a.ev('SolfaGuildFrame.period:Click()')
+    keys = [a.ret('SolfaGuildFrame.periodMenu.items[%d].key' % i) for i in range(1, a.ret('#SolfaGuildFrame.periodMenu.items') + 1)]
+    check('desplegable: Forever primero y luego del más reciente a noviembre', keys[0] == 'all' and keys[1] == cur and keys[-1] == '2026-11', keys)
+    check('sin el año', a.ret('SolfaGuildFrame.period:GetText()') == a.ret('SG:MonthName(%r)' % cur) and '20' not in a.ret('SolfaGuildFrame.period:GetText()'))
+    a.ev('SG.UI:Show("pvp")')
+    check('cambiar de pestaña cierra el desplegable', a.ret('SolfaGuildFrame.periodMenu:IsShown()') is False)
+    a.ev('SolfaGuildFrame.period:Click()')
+    a.ev('SolfaGuildFrame.periodMenu.items[1]:Click()')
+    check('elegir Forever', a.ret('SG.UI.period') == 'all' and a.ret('SolfaGuildFrame.periodMenu:IsShown()') is False)
+    a.ev('SolfaGuildFrame:Hide(); SolfaGuildFrame:Show()')
+    check('al volver a abrir, otra vez el mes actual', a.ret('SG.UI.period') == cur)
+    a.ev('SG.UI:Show("events")')
+    check('en Eventos no se ve el mes', a.ret('SolfaGuildFrame.period:IsShown()') is False)
+    a.ev('SG.UI:Show("hof")')
+    check('quien no es GM no entra al Hall of Fame', a.ret('SolfaGuildFrame.period:IsShown()') is True and not a.ret('SG:IsAdmin()'))
+    a.rt.execute('__host = CreateFrame("Frame"); __panel = SG.UILFS:BuildPanel(__host); __panel:Refresh()')
     w.run(0.2)
     n = a.ret('#__panel.cards')
     check('todas las mazmorras', n == a.ret('#SG.Dungeons') and n == 35, n)
@@ -822,12 +833,7 @@ def t_ui():
     w = World(True)
     c = w.add('c', {'Cati Tres': {'class': 'PRIEST', 'level': 5}}, 'Cati Tres')
     w.start()
-    c.rt.execute('''
-        local o = SG.UILFS.BuildPanel
-        SG.UILFS.BuildPanel = function(s, p) __panel = o(s, p); __pve = p; return __panel end
-    ''')
-    c.ev('SG.UI:Show("dungeons")')
-    c.ev('__pve.modeButtons[3]:Click()')
+    c.rt.execute('__host = CreateFrame("Frame"); __panel = SG.UILFS:BuildPanel(__host); __panel:Refresh()')
     w.run(0.2)
     check('nivel 5: se abre desde el principio', c.ret('__panel.scroll:GetVerticalScroll()') == 0, c.ret('__panel.scroll:GetVerticalScroll()'))
     check('nivel 5: la primera, en fila 1 y columna 1', (c.ret('__panel.cards[1]._point[2]'), c.ret('__panel.cards[1]._point[3]')) == (0, 0))
@@ -988,6 +994,15 @@ def t_dungeons():
     a.fire('ENCOUNTER_START', 3004, 'Jergosh el Invocador', 1, 5)
     a.fire('ENCOUNTER_END', 3004, 'Jergosh el Invocador', 1, 5, 1)
     check('un jefe que no es el final no cuenta', a.ret('SG:MyChar().dungeons.rfc or 0') == 0)
+    w.run(3601)
+    a.fire('ENCOUNTER_START', 3409, 'Rugido Ígneo', 1, 5)
+    a.fire('ENCOUNTER_END', 3409, 'Rugido Ígneo', 1, 5, 1)
+    check('por el identificador del encuentro, con cualquier nombre: cuenta (Alcaz)', done('alcaz') == 2, done('alcaz'))
+    a.fire('ENCOUNTER_START', 3403, 'Wrex', 1, 5)
+    a.fire('ENCOUNTER_END', 3403, 'Wrex', 1, 5, 1)
+    check('otro jefe de Alcaz no cuenta', done('alcaz') == 2, done('alcaz'))
+    check("todas las mazmorras con jefe final por identificador menos Krol dok y Faucenegra",
+          a.ret('(function() local n = 0; for _, d in ipairs(SG.Dungeons) do local f = false; for _, x in pairs(SG.DungeonByEncounter) do if x == d then f = true end end; if not f then n = n + 1 end end; return n end)()') == 2)
     no_errors(w, 'mazmorra por nombre')
 
     print(' Mazmorras y grupos: una completación por grupo')
@@ -1020,15 +1035,40 @@ def t_dungeons():
     check('los tres juntos: solo una más', runs(a) == 4, runs(a))
     check('todos ven lo mismo', runs(b) == 4 and runs(c) == 4, (runs(b), runs(c)))
     check('el grupo sale una vez', groups(a) == [(['Ana Uno', 'Beto Dos', 'Ciro Tres'], 1)], groups(a))
-    check('la semanal también', runs(a, 'true') == 4, runs(a, 'true'))
+    cur = '"%s"' % a.ret('SG:MonthKey()')
+    check('la del mes también', runs(a, cur) == 4, runs(a, cur))
+    check('el grupo, en el mes', groups(a, cur) == [(['Ana Uno', 'Beto Dos', 'Ciro Tres'], 1)], groups(a, cur))
     w.run(3601)
-    a.ev('SG:MyChar().weekKey = "antigua"; SG:CheckWeek(SG:MyChar())')
-    check('la semana nueva borra lo mío', a.ret('next(SG:MyChar().dgWeek)') is None and a.ret('next(SG:MyChar().dgTeamsWeek)') is None)
-    check('el total sigue', runs(a) == 4, runs(a))
     run_vc(a, b)
     check('si falta el aviso de uno, cuenta el otro', runs(a) == 5, runs(a))
     check('mismo grupo: misma fila', len(groups(a)) == 1 and groups(a)[0][1] == 2, groups(a))
     no_errors(w, 'mazmorras en grupo')
+
+    print(' cuatro Solfamidas con un guiri distinto cada vez: el mismo grupo')
+    w = World(True)
+    xs = [w.add(k, {n: {'class': 'MAGE', 'level': 40}}, n) for k, n in (('a', 'Ana Uno'), ('b', 'Beto Dos'), ('c', 'Ciro Tres'), ('d', 'Dani Cua'))]
+    a = xs[0]
+    w.start()
+    for x in xs:
+        x.g.INST, x.g.INST_KIND = True, 'party'
+        x.fire('PLAYER_ENTERING_WORLD')
+    w.make_group(*xs)
+    for i, guiri in enumerate(('Guiri Uno', 'Guiri Dos')):
+        for x in xs:
+            x.set_unit('party4', guiri.split()[0], guiri.split()[1], faction='Horde', guid='Player-1-%d' % (90 + i))
+            x.ev('GetNumGroupMembers = function() return 5 end')
+            x.fire('GROUP_ROSTER_UPDATE')
+        run_vc(*xs)
+        w.run(3601)
+    check('dos mazmorras de los cuatro juntos', groups(a) == [(['Ana Uno', 'Beto Dos', 'Ciro Tres', 'Dani Cua'], 2)], groups(a))
+    print(' si al matar al jefe no se pueden leer los nombres, vale el grupo de antes')
+    for x in xs:
+        x.ev('__uf = SG.UnitFull; SG.UnitFull = function(s, u) if u ~= "player" then return nil end return __uf(s, u) end')
+    run_vc(*xs)
+    for x in xs:
+        x.ev('SG.UnitFull = __uf')
+    check('nombres ocultos: cuenta para el mismo grupo', groups(a) == [(['Ana Uno', 'Beto Dos', 'Ciro Tres', 'Dani Cua'], 3)], groups(a))
+    no_errors(w, 'grupo con guiris')
 
 # ------------------------------------------------------------------ Cositas
 def t_cositas():
@@ -1161,6 +1201,67 @@ def t_cositas():
     for _ in range(16): sysmsg('Ana Uno rolls 50 (1-100)')
     best = a.ev('for _, it in ipairs(SG.Cositas:Board()) do if it.cat.key == "rollAvg" then return string.format("%.1f|%.1f", it.best and it.best.value or 0, it.mine) end end')
     check('con 20 tiradas: sale con su media', best == '50.0|50.0', best)
+    print(' Potra: nombres como enlace o "tú"')
+    n0 = stat('rollCount')
+    lootmsg('Need Roll - 30 for [Casco] by |Hplayer:Ana-Uno|h[Ana]|h')
+    lootmsg('Greed Roll - 60 for [Casco] by You')
+    check('enlace de jugador y "You": suman', stat('rollCount') == n0 + 2, stat('rollCount') - n0)
+    lootmsg('Greed Roll - 60 for [Casco] by |Hplayer:Beto-Dos|h[Beto]|h')
+    check('enlace de otro: no suma', stat('rollCount') == n0 + 2)
+    print(' Bunny Hopper: solo desde el suelo')
+    j0 = stat('jumps')
+    a.ev('__fallj = false; IsFalling = function() return __fallj end')
+    a.ev('JumpOrAscendStart()')
+    check('salto desde el suelo: suma', stat('jumps') == j0 + 1, stat('jumps') - j0)
+    a.ev('__fallj = true')
+    for _ in range(5): a.ev('JumpOrAscendStart()')
+    check('espacio en el aire: no suma', stat('jumps') == j0 + 1, stat('jumps') - j0)
+    a.ev('__fallj = false'); w.run(0.5)
+    a.ev('JumpOrAscendStart()')
+    check('al aterrizar, el siguiente salto suma', stat('jumps') == j0 + 2, stat('jumps') - j0)
+    a.ev('__fallj = true'); w.run(2)
+    a.ev('JumpOrAscendStart()')
+    check('cayendo mucho rato: uno cada 1,5 s como mucho', stat('jumps') == j0 + 3, stat('jumps') - j0)
+    a.ev('IsFalling = function() return false end')
+    print(' Broker: objetos comprados en la subasta')
+    a.ev('INBOX = { { sender = "Casa de subastas", subject = "Subasta ganada: Espada", invoice = "buyer", item = "Espada" },'
+         ' { sender = "Casa de subastas", subject = "Subasta vendida: Casco", invoice = "seller", money = 500 },'
+         ' { sender = "Beto Dos", subject = "hola", item = "Pan" } }')
+    a.ev('TakeInboxItem(1, 1)')
+    check('compra (pujando o al momento): suma', stat('ah') == 1, stat('ah'))
+    a.ev('AutoLootMailItem(1)')
+    check('la misma carta otra vez: no suma', stat('ah') == 1, stat('ah'))
+    a.ev('TakeInboxMoney(2); TakeInboxItem(3, 1)')
+    check('una venta o un correo normal: no suma', stat('ah') == 1, stat('ah'))
+    a.fire('CHAT_MSG_SYSTEM', 'You won an auction for Espada')
+    check('el aviso del chat ya no cuenta (no duplica)', stat('ah') == 1, stat('ah'))
+    print(' Góblin avaro: lo que llega de la guild no es oro ganado')
+    a.ev('__money = 1000; GetMoney = function() return __money end')
+    a.fire('PLAYER_MONEY')
+    e0 = a.ret('SG:MyChar().earned or 0')
+    def money(n): a.ev('__money = __money + %d' % n); a.fire('PLAYER_MONEY')
+    earned = lambda: a.ret('SG:MyChar().earned or 0') - e0
+    a.ev('INBOX = { { sender = "Beto", money = 5000 }, { sender = "Ana Alt-Reino", money = 300 }, { sender = "Fulano Raro", money = 700 }, { sender = "Ana Uno", money = 900, returned = true } }')
+    a.ev('SG.db.my.chars["Ana Alt"] = { class = "MAGE", level = 1 }')
+    a.ev('TakeInboxMoney(1)'); money(5000)
+    check('préstamo devuelto por un Solfamida (sin apellido): no suma', earned() == 0, earned())
+    a.ev('TakeInboxMoney(2)'); money(300)
+    check('de un alter mío: no suma', earned() == 0, earned())
+    a.ev('TakeInboxMoney(4)'); money(900)
+    check('correo devuelto: no suma', earned() == 0, earned())
+    a.ev('TakeInboxMoney(3)'); money(700)
+    check('de alguien de fuera (una venta): suma', earned() == 700, earned())
+    a.set_unit('NPC', 'Beto', 'Dos', faction='Horde')
+    a.ev('TRADE_MONEY = 2000'); a.fire('TRADE_MONEY_CHANGED'); a.fire('TRADE_ACCEPT_UPDATE', 1, 1)
+    money(2000)
+    check('comerciando con un Solfamida: no suma', earned() == 700, earned())
+    a.set_unit('NPC', 'Fulano', 'Raro', faction='Horde')
+    a.ev('TRADE_MONEY = 100'); a.fire('TRADE_ACCEPT_UPDATE', 1, 1)
+    money(100)
+    check('comerciando con alguien de fuera: suma', earned() == 800, earned())
+    money(50)
+    check('botín normal: suma', earned() == 850, earned())
+    a.ev('SG.db.my.chars["Ana Alt"] = nil; GetMoney = function() return 0 end')
     print(' A pie y volando (No pilló el vuelo / Va flying)')
     W = lambda: stat('walked')
     F = lambda: stat('flown')
@@ -1224,6 +1325,12 @@ def t_cositas():
     a.ev('__map = 1411')
     w.run(3.1)
     check('fuera de Orgrimmar: nada', stat('orgMove') == m0 and stat('orgIdle') == i0)
+    for cap, nm in ((1456, 'Cima del Trueno'), (1458, 'Entrañas')):
+        a.ev('__map, __speed = %d, 0' % cap)
+        n0 = stat('orgIdle'); w.run(3.1)
+        check('parado en %s: Pasmao' % nm, stat('orgIdle') > n0, stat('orgIdle') - n0)
+    a.ev('__map = 1411')
+    i0 = stat('orgIdle')
     a.ev('__map, __speed = 1454, 0; __afk = UnitIsAFK; UnitIsAFK = function() return true end')
     w.run(3.1)
     check('ausente y parado: Pasmao', stat('orgIdle') > i0 and stat('orgMove') == m0, (stat('orgIdle'), stat('orgMove')))
@@ -1367,6 +1474,64 @@ def t_cositas():
     a.fire('PLAYER_REGEN_ENABLED'); w.run(4)
     check('tras reiniciar el medidor sigue sumando', stat('heal') == 990, stat('heal'))
     no_errors(w, 'Cositas')
+
+# ------------------------------------------------------------------ meses
+def t_months():
+    print('\n== Meses ==')
+    w, a, b, c = base()
+    a.ev('SolfaGuildDB.my.chars["Ana Uno"].kills = 5; SolfaGuildDB.my.chars["Ana Uno"].cositas = { jumps = 40 }')
+    # Ciro tiene la versión anterior del addon: su perfil no dice nada de meses
+    c.ev('SG.Months.ProfileFields = function() return nil, nil, nil end; SG.Months.SendClosed = function() end')
+    c.ev('SolfaGuildDB.my.chars["Ciro Tres"].kills = 3')
+    w.start(70)
+    cur = a.ret('SG:MonthKey()')
+    nov = '2026-11'
+    K = lambda x, who, per: x.ret('SG:AccountSum(SG:PeriodAccounts(%r)[%r], "kills")' % (per, who))
+    J = lambda x, who, per: x.ret('SG.Cositas:Value(SG:PeriodAccounts(%r)[%r], "jumps")' % (per, who))
+    check('lo de antes de esta versión es de noviembre', K(a, 'a', nov) == 5 and K(a, 'a', cur) == 0 and K(a, 'a', 'all') == 5,
+          (K(a, 'a', nov), K(a, 'a', cur)))
+    check('las Cositas también', J(a, 'a', nov) == 40 and J(a, 'a', cur) == 0)
+    hk(a); w.run(2)
+    check('lo nuevo, al mes actual', K(a, 'a', cur) == 1 and K(a, 'a', nov) == 5 and K(a, 'a', 'all') == 6,
+          (K(a, 'a', nov), K(a, 'a', cur), K(a, 'a', 'all')))
+    w.run(70)
+    check('los demás ven noviembre', K(b, 'a', nov) == 5, K(b, 'a', nov))
+    check('y el mes actual', K(b, 'a', cur) == 1, K(b, 'a', cur))
+    check('y Forever', K(b, 'a', 'all') == 6, K(b, 'a', 'all'))
+    check('versión anterior: todo en noviembre', K(a, 'c', nov) == 3 and K(a, 'c', cur) == 0, (K(a, 'c', nov), K(a, 'c', cur)))
+    print(' cambio de mes')
+    for x in (a, b, c):
+        x.ev('__gst = __gst or GetServerTime; GetServerTime = function() return __gst() + 40 * 86400 end')
+    nxt = a.ret('SG:MonthKey()')
+    check('otro mes', nxt != cur, nxt)
+    w.run(5)
+    hk(a); hk(a); w.run(70)
+    check('el mes que acaba se cierra con lo suyo', K(a, 'a', cur) == 1 and K(a, 'a', nxt) == 2 and K(a, 'a', nov) == 5,
+          (K(a, 'a', nov), K(a, 'a', cur), K(a, 'a', nxt)))
+    check('los demás lo ven igual', (K(b, 'a', nov), K(b, 'a', cur), K(b, 'a', nxt), K(b, 'a', 'all')) == (5, 1, 2, 8),
+          (K(b, 'a', nov), K(b, 'a', cur), K(b, 'a', nxt), K(b, 'a', 'all')))
+    keys = b.ret('table.concat(SG:MonthList(), ",")')
+    check('lista de meses desde noviembre', keys.startswith(nov) and keys.endswith(nxt), keys)
+    print(' a quien le falta un mes se lo pide')
+    n_req = sum(1 for s in w.sent if s[0] == 'HREQ')
+    check('los meses que llegan antes que el perfil no se piden otra vez', n_req == 0, n_req)
+    b.ev('SG:GuildDB().accounts.a.hist = nil; SG:Fire("DATA_UPDATED")')
+    check('sin los meses cerrados, el mes no se calcula', K(b, 'a', nxt) == 0, K(b, 'a', nxt))
+    hk(a); w.run(80)
+    check('lo pide y lo recibe', (K(b, 'a', nov), K(b, 'a', cur), K(b, 'a', nxt)) == (5, 1, 3),
+          (K(b, 'a', nov), K(b, 'a', cur), K(b, 'a', nxt)))
+    print(' Hall of Fame')
+    a.ev('SG.UI:Show("profile")')
+    hof = a.ev('for _, it in ipairs(SG.UI:HallOfFame()) do if it.cat.key == "kills" then return it.acc.main .. "|" .. it.value .. "|" .. it.month end end')
+    check('asesinatos: el mejor mes', hof == 'Ana Uno|5|' + nov, hof)
+    check('el mes sale sin año', a.ret('SG:MonthName("2026-11")') == 'Noviembre')
+    hof = a.ev('for _, it in ipairs(SG.UI:HallOfFame()) do if it.cat.key == "jumps" then return it.acc.main .. "|" .. it.value .. "|" .. it.month end end')
+    check('Cositas: el mejor mes', hof == 'Ana Uno|40|' + nov, hof)
+    print(' sesión más larga del mes')
+    a.ev('SG:MyChar().ms.v = 1234'); w.run(0.1)
+    s = a.ret('SG:MyChar().ms.k'), a.ret('(SG:MyBuckets()[%r].cositas or {}).session' % nxt), a.ret('(SG:MyBuckets()[%r].cositas or {}).session' % cur)
+    check('se apunta la del mes, aparte de la de siempre', s[0] == nxt and s[1] == 1234 and s[2] != 1234, s)
+    no_errors(w, 'meses')
 
 # ------------------------------------------------------------------ mapa de la guild
 def t_guildmap(forever):
@@ -1530,7 +1695,7 @@ def t_version():
     no_errors(w, 'versión')
 
 TESTS = [lambda: t_guildmap(True), lambda: t_guildmap(False), t_cositas, lambda: t_names(0), lambda: t_names(1), lambda: t_names(2), t_migration, t_chars, t_pvp, t_pvp_ladder, t_classic, t_sos,
-         lambda: t_lfs(0), lambda: t_lfs(1), lambda: t_lfs(2), t_lfs_edges, t_lfs_send, t_lfs_feedback, t_ui, t_dungeons, t_cards, t_version]
+         lambda: t_lfs(0), lambda: t_lfs(1), lambda: t_lfs(2), t_lfs_edges, t_lfs_send, t_lfs_feedback, t_ui, t_dungeons, t_months, t_cards, t_version]
 
 for strict in ('', '1'):
     os.environ['STRICT'] = strict
